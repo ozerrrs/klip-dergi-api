@@ -1,11 +1,13 @@
 {
   "scripts": {
     "db:seed": "tsx scripts/seed.ts",
-    "db:test-idempotency": "tsx scripts/test-idempotency.ts"
+    "db:test-idempotency": "tsx scripts/test-idempotency.ts",
+    "dev": "tsx watch src/server.ts"
   },
   "dependencies": {
     "dotenv": "^18.0.10",
     "drizzle-orm": "^0.45.4",
+    "fastify": "^5.12.8",
     "pg": "^8.23.1"
   },
   "devDependencies": {

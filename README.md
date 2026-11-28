@@ -41,3 +41,19 @@ The following screenshots show the migration history and database tables in DBea
 The complete database schema, including tables, columns, primary keys, foreign keys and relationships, is documented in the Draw.io ER diagram.
 
 ![Database ER Diagram](notlar/klip-dergi-schema.drawio.png)
+
+# install fastify
+
+npm install fastify
+
+curl http://localhost:3000/people
+
+curl -s http://localhost:3000/people | jq '.[0]'
+
+curl -s "http://localhost:3000/people?search=nev" | jq '.[].name'
+
+curl -s "http://localhost:3000/people?search=xyz123" | jq
+
+curl -i "http://localhost:3000/people?topic=giriş&search=nev"
+
+npm run dev
