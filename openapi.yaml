@@ -486,11 +486,12 @@ components:
       example: [girişimcilik, başarısızlık, risk almak]
 
     # Sitedeki AramaKisisi tipinin İngilizce karşılığı:
-    # { ad, slug, konular, basliklar } → { name, slug, topics, titles }
+    # { ad, slug, konular } → { name, slug, topics }
+    # basliklar (titles) yok: öneride sadece ad ve konular gösteriliyor.
     PersonSuggestion:
       type: object
       additionalProperties: false
-      required: [name, slug, topics, titles]
+      required: [name, slug, topics]
       properties:
         name:
           type: string
@@ -506,9 +507,3 @@ components:
           items:
             type: string
           example: [girişimcilik, başarısızlık]
-        titles:
-          type: array
-          description: Titles of the person's clips.
-          items:
-            type: string
-          example: [Girişimcilikte Obsesyonun Rolü, Vazgeçmek de Bir Başarıdır]

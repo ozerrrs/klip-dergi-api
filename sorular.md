@@ -107,3 +107,5 @@ Bu dosyalar sitenin `public/` klasöründe (`public/fotograflar/`: 5 fotoğraf, 
 ### 10. `publishedAt ne olmalı date mi string mi su an string
 
 ### 11. Pagination olucak mı people/ da
+
+### 12. suggestion da sadece topicsin ilki mi dönmesi lazım hepsimi

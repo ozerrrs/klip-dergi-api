@@ -150,8 +150,10 @@ export async function getSuggestions(search?: string) {
   const allPeople = await getAllPeople(undefined, search);
 
   return allPeople.slice(0, 5).map((person) => ({
-    slug: person.slug,
     name: person.name,
+    slug: person.slug,
+    // Konular clipNotes'ta zaten var; Set ile tekrarları siliyoruz (sözleşmede uniqueItems)
+    topics: [...new Set(person.clipNotes.map((note) => note.topic))],
   }));
 }
 
