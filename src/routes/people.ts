@@ -5,6 +5,9 @@ import {
   getSuggestions,
   getAllTopics,
 } from "../services/people.service";
+import { peopleQuerySchema } from "../schemas/people.schema";
+import { suggestionsQuerySchema } from "../schemas/people.schema";
+import { personParamsSchema } from "../schemas/people.schema";
 
 export async function peopleRoutes(app: FastifyInstance) {
   app.get<{
@@ -13,6 +16,15 @@ export async function peopleRoutes(app: FastifyInstance) {
       search?: string;
     };
   }>("/people", async (request, reply) => {
+    console.log("QUERY:", request.query);
+
+    const validation = peopleQuerySchema.safeParse(request.query);
+
+    if (!validation.success) {
+      return reply.code(400).send({
+        message: "Geçersiz sorgu parametreleri.",
+      });
+    }
     const { topic, search } = request.query;
 
     const people = await getAllPeople(topic, search);
@@ -25,7 +37,14 @@ export async function peopleRoutes(app: FastifyInstance) {
       slug: string;
     };
   }>("/people/:slug", async (request, reply) => {
-    const { slug } = request.params;
+    const validation = personParamsSchema.safeParse(request.params);
+
+    if (!validation.success) {
+      return reply.code(400).send({
+        message: "Geçersiz kişi parametresi.",
+      });
+    }
+    const { slug } = validation.data;
 
     const person = await getPersonBySlug(slug);
 
@@ -44,6 +63,13 @@ export async function peopleRoutes(app: FastifyInstance) {
     };
   }>("/suggestions", async (request, reply) => {
     const { search } = request.query;
+    const validation = suggestionsQuerySchema.safeParse(request.query);
+
+    if (!validation.success) {
+      return reply.code(400).send({
+        message: "Geçersiz sorgu parametreleri.",
+      });
+    }
 
     const suggestions = await getSuggestions(search);
 

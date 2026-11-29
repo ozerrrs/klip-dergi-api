@@ -69,4 +69,16 @@ curl -sG "http://localhost:3000/suggestions" \
 
 curl -s "http://localhost:3000/topics" | jq
 
+curl -i "http://localhost:3000/people?search=Elon"
+
+curl -i "http://localhost:3000/people?search=%20Elon%20"
+
+curl -i "http://localhost:3000/people?search[]=Elon"
+
+curl -i "http://localhost:3000/people?search%5B%5D=Elon"
+
+curl -i http://localhost:3000/people/elon-musk
+
+curl -i http://localhost:3000/people/olmayan-kisi
+
 npm run dev
