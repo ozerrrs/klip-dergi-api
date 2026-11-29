@@ -45,40 +45,43 @@ The complete database schema, including tables, columns, primary keys, foreign k
 # install fastify
 
 npm install fastify
-
-curl http://localhost:3000/people
-
-curl -s http://localhost:3000/people | jq '.[0]'
-
-curl -s "http://localhost:3000/people?search=nev" | jq '.[].name'
-
-curl -s "http://localhost:3000/people?search=xyz123" | jq
-
-curl -s "http://localhost:3000/people?topic=giri%C5%9F&search=nev" | jq
-
-curl -s "http://localhost:3000/people?topic=giri%C5%9Fim" | jq '.[].name'
-
-curl -s "http://localhost:3000/people?search=ULU" | jq '.[].name'
-
-curl -i "http://localhost:3000/people/nevzat-aydin"
-
-curl -i "http://localhost:3000/people/olmayan-kisi"
-
-curl -sG "http://localhost:3000/suggestions" \
- --data-urlencode "search=a" | jq
-
-curl -s "http://localhost:3000/topics" | jq
-
-curl -i "http://localhost:3000/people?search=Elon"
-
-curl -i "http://localhost:3000/people?search=%20Elon%20"
-
-curl -i "http://localhost:3000/people?search[]=Elon"
-
-curl -i "http://localhost:3000/people?search%5B%5D=Elon"
-
-curl -i http://localhost:3000/people/elon-musk
-
-curl -i http://localhost:3000/people/olmayan-kisi
-
+npm install zod
 npm run dev
+
+# Turkish Case-Insensitive Search
+
+Türkçe büyük/küçük harf farklılıklarından kaynaklanan arama problemini çözmek için toLocaleLowerCase("tr-TR") kullanılmıştır.
+
+normalizeTurkish() fonksiyonu:
+
+trim(): Başındaki ve sonundaki boşlukları temizler.
+
+toLocaleLowerCase("tr-TR"): Metni Türkçe yerel ayarına göre küçük harfe dönüştürür.
+
+startsWithAnyWord() fonksiyonu:
+
+Aranan metni ve kaynak metni normalize eder.
+
+startsWith(): Metnin veya kelimenin aranan ifadeyle başlayıp başlamadığını kontrol eder.
+
+split(/\s+/u): Metni bir veya daha fazla boşluk karakterine göre kelimelerine ayırır.
+
+\s: Boşluk, tab ve satır sonu gibi boşluk karakterlerini ifade eder.
+
++: Bir veya daha fazla tekrar anlamına gelir.
+
+u: Unicode modunu etkinleştirir.(const text = "Merhaba 👩‍💻 Dünya";)
+
+Kelimelerden herhangi birinin başlangıcında eşleşme arar.
+
+Kelimenin ortasındaki eşleşmeleri kabul etmez.
+
+Örnekler:
+
+IŞIK ve ışık aynı şekilde eşleşir.
+
+İLKER ve ilker aynı şekilde eşleşir.
+
+harekete geçmek metninde geç eşleşir.
+
+harekete geçmek metninde kip eşleşmez.

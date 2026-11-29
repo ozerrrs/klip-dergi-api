@@ -1,11 +1,11 @@
 import { db } from "../db";
 import { people, photos, socialLinks, clipPeople, clips } from "../db/schema";
 import { eq, asc, inArray } from "drizzle-orm";
-function normalizeTurkish(value: string): string {
+export function normalizeTurkish(value: string): string {
   return value.trim().toLocaleLowerCase("tr-TR");
 }
 
-function startsWithAnyWord(value: string, search: string): boolean {
+export function startsWithAnyWord(value: string, search: string): boolean {
   const normalizedValue = normalizeTurkish(value);
   const normalizedSearch = normalizeTurkish(search);
 
