@@ -103,3 +103,5 @@ Bu dosyalar sitenin `public/` klasöründe (`public/fotograflar/`: 5 fotoğraf, 
 ## Oturtamadığım yerler
 
 ### 9. `paths` içindeki `/clips` ucunu tam oturtamadım
+
+### 10. `publishedAt ne olmalı date mi string mi su an string

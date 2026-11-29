@@ -64,4 +64,9 @@ curl -i "http://localhost:3000/people/nevzat-aydin"
 
 curl -i "http://localhost:3000/people/olmayan-kisi"
 
+curl -sG "http://localhost:3000/suggestions" \
+ --data-urlencode "search=a" | jq
+
+curl -s "http://localhost:3000/topics" | jq
+
 npm run dev

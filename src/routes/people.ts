@@ -1,5 +1,10 @@
 import { FastifyInstance } from "fastify";
-import { getAllPeople, getPersonBySlug } from "../services/people.service";
+import {
+  getAllPeople,
+  getPersonBySlug,
+  getSuggestions,
+  getAllTopics,
+} from "../services/people.service";
 
 export async function peopleRoutes(app: FastifyInstance) {
   app.get<{
@@ -31,5 +36,23 @@ export async function peopleRoutes(app: FastifyInstance) {
     }
 
     return reply.code(200).send(person);
+  });
+
+  app.get<{
+    Querystring: {
+      search?: string;
+    };
+  }>("/suggestions", async (request, reply) => {
+    const { search } = request.query;
+
+    const suggestions = await getSuggestions(search);
+
+    return reply.code(200).send(suggestions);
+  });
+
+  app.get("/topics", async (request, reply) => {
+    const topics = await getAllTopics();
+
+    return reply.code(200).send(topics);
   });
 }

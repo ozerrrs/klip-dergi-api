@@ -142,6 +142,18 @@ export async function getAllPeople(topic?: string, search?: string) {
 
   return result;
 }
+export async function getSuggestions(search?: string) {
+  if (!search?.trim()) {
+    return [];
+  }
+
+  const allPeople = await getAllPeople(undefined, search);
+
+  return allPeople.slice(0, 5).map((person) => ({
+    slug: person.slug,
+    name: person.name,
+  }));
+}
 
 export async function getPersonBySlug(slug: string) {
   const [person] = await db.select().from(people).where(eq(people.slug, slug));
@@ -151,4 +163,28 @@ export async function getPersonBySlug(slug: string) {
   }
 
   return formatPerson(person);
+}
+export async function getAllTopics() {
+  const allPeople = await db.select().from(people);
+
+  const topics: string[] = [];
+
+  for (const person of allPeople) {
+    const personTopics = await db
+      .select({
+        topic: clipPeople.topic,
+      })
+      .from(clipPeople)
+      .innerJoin(clips, eq(clipPeople.clipId, clips.id))
+      .where(eq(clipPeople.personId, person.id))
+      .orderBy(asc(clips.reel));
+
+    for (const item of personTopics) {
+      if (!topics.includes(item.topic)) {
+        topics.push(item.topic);
+      }
+    }
+  }
+
+  return topics;
 }
