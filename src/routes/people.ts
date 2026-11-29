@@ -5,73 +5,56 @@ import {
   getSuggestions,
   getAllTopics,
 } from "../services/people.service";
-import { peopleQuerySchema } from "../schemas/people.schema";
-import { suggestionsQuerySchema } from "../schemas/people.schema";
-import { personParamsSchema } from "../schemas/people.schema";
+import {
+  peopleQuerySchema,
+  suggestionsQuerySchema,
+  personParamsSchema,
+} from "../schemas/people.schema";
+import { BadRequestError, NotFoundError } from "../errors";
 
 export async function peopleRoutes(app: FastifyInstance) {
-  app.get<{
-    Querystring: {
-      topic?: string;
-      search?: string;
-    };
-  }>("/people", async (request, reply) => {
-    console.log("QUERY:", request.query);
-
+  app.get("/people", async (request, reply) => {
     const validation = peopleQuerySchema.safeParse(request.query);
 
+    // Yanıtı burada yazmıyoruz: hata işleyici tek biçimde yazsın
     if (!validation.success) {
-      return reply.code(400).send({
-        message: "Geçersiz sorgu parametreleri.",
-      });
+      throw new BadRequestError("Geçersiz sorgu parametreleri.");
     }
-    const { topic, search } = request.query;
+
+    // request.query değil validation.data: doğrulanmış ve trim edilmiş değer
+    const { topic, search } = validation.data;
 
     const people = await getAllPeople(topic, search);
 
     return reply.code(200).send(people);
   });
 
-  app.get<{
-    Params: {
-      slug: string;
-    };
-  }>("/people/:slug", async (request, reply) => {
+  app.get("/people/:slug", async (request, reply) => {
     const validation = personParamsSchema.safeParse(request.params);
 
     if (!validation.success) {
-      return reply.code(400).send({
-        message: "Geçersiz kişi parametresi.",
-      });
+      throw new BadRequestError("Geçersiz kişi parametresi.");
     }
+
     const { slug } = validation.data;
 
     const person = await getPersonBySlug(slug);
 
     if (!person) {
-      return reply.code(404).send({
-        message: "Kişi bulunamadı.",
-      });
+      throw new NotFoundError("Kişi bulunamadı.");
     }
 
     return reply.code(200).send(person);
   });
 
-  app.get<{
-    Querystring: {
-      search?: string;
-    };
-  }>("/suggestions", async (request, reply) => {
-    const { search } = request.query;
+  app.get("/suggestions", async (request, reply) => {
     const validation = suggestionsQuerySchema.safeParse(request.query);
 
     if (!validation.success) {
-      return reply.code(400).send({
-        message: "Geçersiz sorgu parametreleri.",
-      });
+      throw new BadRequestError("Geçersiz sorgu parametreleri.");
     }
 
-    const suggestions = await getSuggestions(search);
+    const suggestions = await getSuggestions(validation.data.search);
 
     return reply.code(200).send(suggestions);
   });
