@@ -9,9 +9,63 @@ function startsWithAnyWord(value: string, search: string): boolean {
   const normalizedValue = normalizeTurkish(value);
   const normalizedSearch = normalizeTurkish(search);
 
-  return normalizedValue
-    .split(/\s+/u)
-    .some((word) => word.startsWith(normalizedSearch));
+  return (
+    normalizedValue.startsWith(normalizedSearch) ||
+    normalizedValue
+      .split(/\s+/u)
+      .some((word) => word.startsWith(normalizedSearch))
+  );
+}
+async function formatPerson(person: typeof people.$inferSelect) {
+  const [photo] = await db
+    .select()
+    .from(photos)
+    .where(eq(photos.personId, person.id));
+
+  const links = await db
+    .select({ url: socialLinks.url })
+    .from(socialLinks)
+    .where(eq(socialLinks.personId, person.id));
+
+  const notes = await db
+    .select({
+      reel: clips.reel,
+      topic: clipPeople.topic,
+      quote: clipPeople.quote,
+    })
+    .from(clipPeople)
+    .innerJoin(clips, eq(clipPeople.clipId, clips.id))
+    .where(eq(clipPeople.personId, person.id))
+    .orderBy(asc(clips.reel));
+
+  return {
+    slug: person.slug,
+    name: person.name,
+    bio: person.bio,
+    dek: person.dek,
+    ...(photo && {
+      photo: {
+        src: photo.src,
+        width: photo.width,
+        height: photo.height,
+        ...(photo.focus && { focus: photo.focus }),
+        author: photo.author,
+        license: photo.license,
+        ...(photo.licenseUrl && {
+          licenseUrl: photo.licenseUrl,
+        }),
+        sourceUrl: photo.sourceUrl,
+      },
+    }),
+    links: links.map((link) => link.url),
+    clipNotes: notes.map((note) => ({
+      reel: note.reel,
+      topic: note.topic,
+      ...(note.quote && { quote: note.quote }),
+    })),
+    updatedAt: person.updatedAt,
+    editor: person.editor,
+  };
 }
 
 export async function getAllPeople(topic?: string, search?: string) {
@@ -83,58 +137,18 @@ export async function getAllPeople(topic?: string, search?: string) {
           .from(people)
           .where(personIds ? inArray(people.id, personIds) : undefined);
   const result = await Promise.all(
-    allPeople.map(async (person) => {
-      const [photo] = await db
-        .select()
-        .from(photos)
-        .where(eq(photos.personId, person.id));
-
-      const links = await db
-        .select({ url: socialLinks.url })
-        .from(socialLinks)
-        .where(eq(socialLinks.personId, person.id));
-
-      const notes = await db
-        .select({
-          reel: clips.reel,
-          topic: clipPeople.topic,
-          quote: clipPeople.quote,
-        })
-        .from(clipPeople)
-        .innerJoin(clips, eq(clipPeople.clipId, clips.id))
-        .where(eq(clipPeople.personId, person.id))
-        .orderBy(asc(clips.reel));
-
-      return {
-        slug: person.slug,
-        name: person.name,
-        bio: person.bio,
-        dek: person.dek,
-        ...(photo && {
-          photo: {
-            src: photo.src,
-            width: photo.width,
-            height: photo.height,
-            ...(photo.focus && { focus: photo.focus }),
-            author: photo.author,
-            license: photo.license,
-            ...(photo.licenseUrl && {
-              licenseUrl: photo.licenseUrl,
-            }),
-            sourceUrl: photo.sourceUrl,
-          },
-        }),
-        links: links.map((link) => link.url),
-        clipNotes: notes.map((note) => ({
-          reel: note.reel,
-          topic: note.topic,
-          ...(note.quote && { quote: note.quote }),
-        })),
-        updatedAt: person.updatedAt,
-        editor: person.editor,
-      };
-    }),
+    allPeople.map((person) => formatPerson(person)),
   );
 
   return result;
+}
+
+export async function getPersonBySlug(slug: string) {
+  const [person] = await db.select().from(people).where(eq(people.slug, slug));
+
+  if (!person) {
+    return null;
+  }
+
+  return formatPerson(person);
 }

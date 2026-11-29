@@ -54,6 +54,14 @@ curl -s "http://localhost:3000/people?search=nev" | jq '.[].name'
 
 curl -s "http://localhost:3000/people?search=xyz123" | jq
 
-curl -i "http://localhost:3000/people?topic=giriş&search=nev"
+curl -s "http://localhost:3000/people?topic=giri%C5%9F&search=nev" | jq
+
+curl -s "http://localhost:3000/people?topic=giri%C5%9Fim" | jq '.[].name'
+
+curl -s "http://localhost:3000/people?search=ULU" | jq '.[].name'
+
+curl -i "http://localhost:3000/people/nevzat-aydin"
+
+curl -i "http://localhost:3000/people/olmayan-kisi"
 
 npm run dev
