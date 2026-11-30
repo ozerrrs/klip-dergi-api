@@ -233,8 +233,10 @@ components:
           type: string
           example: girişimcilik
         publishedAt:
+          # OpenAPI'de "timestamp" tipi yok; JSON'da tarih+saat ISO 8601 metni olarak gider.
           type: string
-          example: "2026-09-24"
+          format: date-time
+          example: "2026-09-24T00:00:00Z"
         cover:
           type: string
           example: /kapaklar/Ddqm-BsAxNj.jpg
@@ -282,8 +284,10 @@ components:
           items:
             $ref: "#/components/schemas/Clip"
         updatedAt:
+          # publishedAt ile aynı biçimde olsun diye date-time (ISO 8601).
           type: string
-          example: "2026-11-14"
+          format: date-time
+          example: "2026-11-14T00:00:00Z"
         editor:
           type: string
 
@@ -341,8 +345,10 @@ components:
           items:
             $ref: "#/components/schemas/ClipNote"
         updatedAt:
+          # publishedAt ile aynı biçimde olsun diye date-time (ISO 8601).
           type: string
-          example: "2026-11-14"
+          format: date-time
+          example: "2026-11-14T00:00:00Z"
         editor:
           type: string
 

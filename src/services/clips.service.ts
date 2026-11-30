@@ -40,7 +40,7 @@ export async function getAllClips() {
       clip = {
         reel: row.reel,
         url: row.url,
-        yayinTarihi: row.publishedAt,
+        yayinTarihi: row.publishedAt.toISOString(),
         baslik: row.title,
         ...(row.episodeTitle && row.youtubeId
           ? {

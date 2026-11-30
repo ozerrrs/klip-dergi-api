@@ -48,6 +48,14 @@ npm install fastify
 npm install zod
 npm run dev
 
+## test
+
+npm run db:test-idempotency
+
+# ya da
+
+npx tsx scripts/test-idempotency.ts
+
 # Turkish Case-Insensitive Search
 
 Türkçe büyük/küçük harf farklılıklarından kaynaklanan arama problemini çözmek için toLocaleLowerCase("tr-TR") kullanılmıştır.

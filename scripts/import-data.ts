@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { readFileSync } from "node:fs";
-import { db } from "../src/db/index";
+import { db, pool } from "../src/db/index";
 import {
   people,
   photos,
@@ -8,55 +8,102 @@ import {
   episodes,
   clips,
   clipPeople,
+  importLogs,
 } from "../src/db/schema";
 import { and, eq, count } from "drizzle-orm";
 
-// JSON dosyalarının tipleri
-interface PersonData {
-  slug: string;
-  name: string;
-  bio: string;
-  dek: string;
-  links?: string[];
-  clipNotes?: {
-    reel: string;
-    topic: string;
-    quote?: string;
-  }[];
-  updatedAt: string;
-  editor: string;
-  photo?: {
-    src: string;
-    width: number;
-    height: number;
-    focus?: string;
-    author: string;
-    license: string;
-    licenseUrl?: string;
-    sourceUrl: string;
-  };
-}
-
-interface ClipData {
-  reel: string;
-  url: string;
-  yayinTarihi: string;
-  baslik: string;
-  kaynak?: {
-    videoBasligi: string;
-    youtubeId: string;
-  };
-  kisiler: string[];
-}
-
+import {
+  personImportSchema,
+  clipImportSchema,
+  clipsFileSchema,
+  invalidRecordsSchema,
+  type InvalidRecord,
+} from "../src/schemas/import.schema";
 // JSON dosyalarını oku
-const peopleData = JSON.parse(
+const rawPeople: unknown = JSON.parse(
   readFileSync("src/data/people.json", "utf-8"),
-) as PersonData[];
+);
 
-const clipsData = JSON.parse(
+const rawClips: unknown = JSON.parse(
   readFileSync("src/data/ornek-api.json", "utf-8"),
-) as { klipler: ClipData[] };
+);
+const invalidRecords: InvalidRecord[] = [];
+// Hatalı kayıtları logla
+
+function logInvalidRecord(
+  fileName: string,
+  index: number,
+  record: unknown,
+  issues: { path: PropertyKey[]; message: string }[],
+) {
+  const data =
+    typeof record === "object" && record !== null
+      ? (record as Record<string, unknown>)
+      : {};
+
+  const identifier =
+    typeof data.name === "string"
+      ? data.name
+      : typeof data.reel === "string"
+        ? data.reel
+        : typeof data.slug === "string"
+          ? data.slug
+          : null;
+
+  for (const issue of issues) {
+    const log: InvalidRecord = {
+      fileName,
+      recordIndex: index + 1,
+      recordIdentifier: identifier,
+      fieldName: issue.path.map(String).join(".") || "record",
+      errorMessage: issue.message,
+    };
+
+    invalidRecords.push(log);
+
+    console.error(
+      `[GEÇERSİZ KAYIT] ${fileName} | Kayıt: ${index + 1} | Kimlik: ${identifier ?? "Bilinmiyor"} | Alan: ${log.fieldName} | Hata: ${log.errorMessage}`,
+    );
+  }
+}
+
+// PEOPLE kayıtlarını tek tek doğrula
+if (!Array.isArray(rawPeople)) {
+  throw new Error("people.json bir dizi olmalıdır.");
+}
+
+const peopleData = rawPeople.flatMap((record, index) => {
+  const result = personImportSchema.safeParse(record);
+
+  if (!result.success) {
+    logInvalidRecord("people.json", index, record, result.error.issues);
+    return [];
+  }
+
+  return [result.data];
+});
+
+// CLIPS dosyasının ana yapısını doğrula
+const clipsFileResult = clipsFileSchema.safeParse(rawClips);
+
+if (!clipsFileResult.success) {
+  throw new Error("ornek-api.json dosyasının yapısı geçersiz.");
+}
+
+// KLİP kayıtlarını tek tek doğrula
+const clipsData = clipsFileResult.data.klipler.flatMap((record, index) => {
+  const result = clipImportSchema.safeParse(record);
+
+  if (!result.success) {
+    logInvalidRecord("ornek-api.json", index, record, result.error.issues);
+    return [];
+  }
+
+  return [result.data];
+});
+const validatedInvalidRecords = invalidRecordsSchema.parse(invalidRecords);
+
+console.log(`Toplam hatalı alan: ${validatedInvalidRecords.length}`);
 
 // URL'den sosyal medya platformunu belirle
 function getPlatform(url: string): string {
@@ -73,6 +120,16 @@ function getPlatform(url: string): string {
 
 export async function importData() {
   console.log("Veri aktarımı başlıyor...");
+
+  // Loglar transaction'dan ÖNCE ve ayrı yazılıyor: aktarım yarıda çökse (rollback)
+  // bile hangi kayıtların neden atlandığı tabloda kalsın.
+  // Boş diziyle insert Drizzle'da hata verdiği için önce uzunluğa bakıyoruz.
+  if (validatedInvalidRecords.length > 0) {
+    await db.insert(importLogs).values(validatedInvalidRecords);
+    console.log(
+      `${validatedInvalidRecords.length} hatalı alan import_logs tablosuna yazıldı.`,
+    );
+  }
 
   await db.transaction(async (tx) => {
     const personIds = new Map<string, string>();
@@ -161,7 +218,7 @@ export async function importData() {
     console.log(`${personIds.size} kişi aktarıldı.`);
 
     // 4. YOUTUBE KAYNAKLARI (EPISODES)
-    for (const clip of clipsData.klipler) {
+    for (const clip of clipsData) {
       if (!clip.kaynak) continue;
 
       const youtubeId = clip.kaynak.youtubeId;
@@ -191,7 +248,7 @@ export async function importData() {
     console.log(`${episodeIds.size} YouTube kaynağı aktarıldı.`);
 
     // 5. KLİPLER
-    for (const clip of clipsData.klipler) {
+    for (const clip of clipsData) {
       const episodeId = clip.kaynak
         ? (episodeIds.get(clip.kaynak.youtubeId) ?? null)
         : null;
@@ -270,4 +327,19 @@ export async function importData() {
   }
 
   console.log("\nVeri aktarımı başarıyla tamamlandı!");
+}
+
+// Sadece "npx tsx scripts/import-data.ts" ile doğrudan çalıştırılınca aktarım yapılsın.
+// seed.ts / test-idempotency.ts bu dosyayı import ettiğinde require.main o dosyalar olur,
+// böylece importData() fazladan bir kez daha çalışmaz.
+if (require.main === module) {
+  importData()
+    .catch((error) => {
+      console.error("Veri aktarımı başarısız:", error);
+      process.exitCode = 1;
+    })
+    .finally(async () => {
+      // Bağlantı havuzu kapanmazsa Node açık bağlantıları bekler ve script bitmez.
+      await pool.end();
+    });
 }

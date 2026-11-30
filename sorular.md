@@ -104,8 +104,16 @@ Bu dosyalar sitenin `public/` klasöründe (`public/fotograflar/`: 5 fotoğraf, 
 
 ### 9. `paths` içindeki `/clips` ucunu tam oturtamadım
 
-### 10. `publishedAt ne olmalı date mi string mi su an string
+### 10. `publishedAt ne olmalı date mi string mi su an string(Date)
 
-### 11. Pagination olucak mı people/ da
+### 11. Pagination olucak mı people/ da(olucak)
 
-### 12. suggestion da sadece topicsin ilki mi dönmesi lazım hepsimi
+### 12. suggestion da sadece topicsin ilki mi dönmesi lazım hepsimi (hepsi verilmelşi)
+
+### peopllar izlenme sayısına göre sıralanıcak, random ,popüler olması aynı kanallar yan yana gelmesi
+
+### wiki api ile fıtoğrafları alıyoruz bazı kişilerin fotoğrafları yok bunu bulabileceğimiz bir yer lisansı önemli (next.business.com.tr olucak)
+
+### rss haber siteleri https://klip-dergi-git-hafta6-symkllcis-projects.vercel.app (haber çekip filitireleme)
+
+### seo geo haber siteleri görünürlüğünü arttırmak için neler yapıyorlar

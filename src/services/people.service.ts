@@ -63,7 +63,7 @@ async function formatPerson(person: typeof people.$inferSelect) {
       topic: note.topic,
       ...(note.quote && { quote: note.quote }),
     })),
-    updatedAt: person.updatedAt,
+    updatedAt: person.updatedAt.toISOString(),
     editor: person.editor,
   };
 }
