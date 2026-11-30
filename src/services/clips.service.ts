@@ -1,7 +1,9 @@
-import { db } from "../db";
+import type { createDb } from "../db";
 import { clips, clipPeople, people, episodes } from "../db/schema";
-import { eq, asc } from "drizzle-orm";
-export async function getAllClips() {
+import { eq } from "drizzle-orm";
+
+type Database = ReturnType<typeof createDb>["db"];
+export async function getAllClips(db: Database) {
   const clipDetails = await db
     .select({
       id: clips.id,

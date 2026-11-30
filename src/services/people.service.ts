@@ -1,6 +1,9 @@
-import { db } from "../db";
+import type { createDb } from "../db";
 import { people, photos, socialLinks, clipPeople, clips } from "../db/schema";
 import { eq, asc, inArray } from "drizzle-orm";
+
+type Database = ReturnType<typeof createDb>["db"];
+
 export function normalizeTurkish(value: string): string {
   return value.trim().toLocaleLowerCase("tr-TR");
 }
@@ -16,7 +19,7 @@ export function startsWithAnyWord(value: string, search: string): boolean {
       .some((word) => word.startsWith(normalizedSearch))
   );
 }
-async function formatPerson(person: typeof people.$inferSelect) {
+async function formatPerson(db: Database, person: typeof people.$inferSelect) {
   const [photo] = await db
     .select()
     .from(photos)
@@ -68,7 +71,11 @@ async function formatPerson(person: typeof people.$inferSelect) {
   };
 }
 
-export async function getAllPeople(topic?: string, search?: string) {
+export async function getAllPeople(
+  db: Database,
+  topic?: string,
+  search?: string,
+) {
   let personIds: string[] | undefined;
 
   if (topic?.trim()) {
@@ -137,36 +144,35 @@ export async function getAllPeople(topic?: string, search?: string) {
           .from(people)
           .where(personIds ? inArray(people.id, personIds) : undefined);
   const result = await Promise.all(
-    allPeople.map((person) => formatPerson(person)),
+    allPeople.map((person) => formatPerson(db, person)),
   );
 
   return result;
 }
-export async function getSuggestions(search?: string) {
+export async function getSuggestions(db: Database, search?: string) {
   if (!search?.trim()) {
     return [];
   }
 
-  const allPeople = await getAllPeople(undefined, search);
+  const allPeople = await getAllPeople(db, undefined, search);
 
   return allPeople.slice(0, 5).map((person) => ({
     name: person.name,
     slug: person.slug,
-    // Konular clipNotes'ta zaten var; Set ile tekrarları siliyoruz (sözleşmede uniqueItems)
     topics: [...new Set(person.clipNotes.map((note) => note.topic))],
   }));
 }
 
-export async function getPersonBySlug(slug: string) {
+export async function getPersonBySlug(db: Database, slug: string) {
   const [person] = await db.select().from(people).where(eq(people.slug, slug));
 
   if (!person) {
     return null;
   }
 
-  return formatPerson(person);
+  return formatPerson(db, person);
 }
-export async function getAllTopics() {
+export async function getAllTopics(db: Database) {
   const allPeople = await db.select().from(people);
 
   const topics: string[] = [];
