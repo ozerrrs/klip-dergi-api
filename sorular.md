@@ -117,3 +117,7 @@ Bu dosyalar sitenin `public/` klasöründe (`public/fotograflar/`: 5 fotoğraf, 
 ### rss haber siteleri https://klip-dergi-git-hafta6-symkllcis-projects.vercel.app (haber çekip filitireleme)
 
 ### seo geo haber siteleri görünürlüğünü arttırmak için neler yapıyorlar
+
+# 2. hafta sorularım
+
+Herhangi bir yanlış yokken 79 kişi vardı. Ancak Nevzat ın slug ını sildikten sonra sildikten sonra tabii atlanan tipler de olduğu için 77 kişi kaldı. Şimdi bu durumun böyle gerçekleşmesi idempotency testi için normal mi, yanlış mı? Yoksa doğru veri kalıp 79 mu olmalı yine? (Ben 79 şeklinde yaptım )
