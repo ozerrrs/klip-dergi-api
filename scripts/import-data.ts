@@ -99,7 +99,9 @@ const clipsData = clipsFileResult.data.klipler.flatMap((record, index) => {
     return [];
   }
 
-  return [result.data];
+  // Dosyadaki sırayı saklıyoruz: geçersizler atlandığı için dizideki sıra değişiyor,
+  // ama ilişki hatası log'a yazılırken "dosyada kaçıncı kayıt" bilgisi gerekiyor.
+  return [{ ...result.data, recordIndex: index + 1 }];
 });
 const validatedInvalidRecords = invalidRecordsSchema.parse(invalidRecords);
 
@@ -131,77 +133,69 @@ export async function importData() {
     );
   }
 
-  await db.transaction(async (tx) => {
-    const personIds = new Map<string, string>();
-    const clipIds = new Map<string, string>();
-    const episodeIds = new Map<string, string>();
+  // Aktarım sırasında bulunan ilişki hataları (ör. klipteki kişi aktarılamamış).
+  const relationErrors: InvalidRecord[] = [];
 
-    // 1. KİŞİLER
-    for (const person of peopleData) {
-      const [savedPerson] = await tx
-        .insert(people)
-        .values({
-          slug: person.slug,
-          name: person.name,
-          bio: person.bio,
-          dek: person.dek,
-          updatedAt: person.updatedAt,
-          editor: person.editor,
-        })
-        .onConflictDoUpdate({
-          target: people.slug,
-          set: {
+  try {
+    await db.transaction(async (tx) => {
+      const personIds = new Map<string, string>();
+      const clipIds = new Map<string, string>();
+      const episodeIds = new Map<string, string>();
+
+      // 1. KİŞİLER
+      for (const person of peopleData) {
+        const [savedPerson] = await tx
+          .insert(people)
+          .values({
+            slug: person.slug,
             name: person.name,
             bio: person.bio,
             dek: person.dek,
             updatedAt: person.updatedAt,
             editor: person.editor,
-          },
-        })
-        .returning({ id: people.id });
-
-      personIds.set(person.name, savedPerson.id);
-
-      // 2. SOSYAL MEDYA BAĞLANTILARI
-      for (const link of person.links ?? []) {
-        const existingLink = await tx
-          .select({ id: socialLinks.id })
-          .from(socialLinks)
-          .where(
-            and(
-              eq(socialLinks.personId, savedPerson.id),
-              eq(socialLinks.url, link),
-            ),
-          )
-          .limit(1);
-
-        if (existingLink.length === 0) {
-          await tx.insert(socialLinks).values({
-            personId: savedPerson.id,
-            platform: getPlatform(link),
-            url: link,
-          });
-        }
-      }
-
-      // 3. FOTOĞRAFLAR
-      if (person.photo) {
-        await tx
-          .insert(photos)
-          .values({
-            personId: savedPerson.id,
-            src: person.photo.src,
-            width: person.photo.width,
-            height: person.photo.height,
-            focus: person.photo.focus ?? null,
-            author: person.photo.author,
-            license: person.photo.license,
-            licenseUrl: person.photo.licenseUrl ?? null,
-            sourceUrl: person.photo.sourceUrl,
           })
           .onConflictDoUpdate({
-            target: photos.personId,
+            target: people.slug,
             set: {
+              name: person.name,
+              bio: person.bio,
+              dek: person.dek,
+              updatedAt: person.updatedAt,
+              editor: person.editor,
+            },
+          })
+          .returning({ id: people.id });
+
+        personIds.set(person.name, savedPerson.id);
+
+        // 2. SOSYAL MEDYA BAĞLANTILARI
+        for (const link of person.links ?? []) {
+          const existingLink = await tx
+            .select({ id: socialLinks.id })
+            .from(socialLinks)
+            .where(
+              and(
+                eq(socialLinks.personId, savedPerson.id),
+                eq(socialLinks.url, link),
+              ),
+            )
+            .limit(1);
+
+          if (existingLink.length === 0) {
+            await tx.insert(socialLinks).values({
+              personId: savedPerson.id,
+              platform: getPlatform(link),
+              url: link,
+            });
+          }
+        }
+
+        // 3. FOTOĞRAFLAR
+        if (person.photo) {
+          await tx
+            .insert(photos)
+            .values({
+              personId: savedPerson.id,
               src: person.photo.src,
               width: person.photo.width,
               height: person.photo.height,
@@ -210,103 +204,137 @@ export async function importData() {
               license: person.photo.license,
               licenseUrl: person.photo.licenseUrl ?? null,
               sourceUrl: person.photo.sourceUrl,
-            },
-          });
+            })
+            .onConflictDoUpdate({
+              target: photos.personId,
+              set: {
+                src: person.photo.src,
+                width: person.photo.width,
+                height: person.photo.height,
+                focus: person.photo.focus ?? null,
+                author: person.photo.author,
+                license: person.photo.license,
+                licenseUrl: person.photo.licenseUrl ?? null,
+                sourceUrl: person.photo.sourceUrl,
+              },
+            });
+        }
       }
-    }
 
-    console.log(`${personIds.size} kişi aktarıldı.`);
+      console.log(`${personIds.size} kişi aktarıldı.`);
 
-    // 4. YOUTUBE KAYNAKLARI (EPISODES)
-    for (const clip of clipsData) {
-      if (!clip.kaynak) continue;
+      // 4. YOUTUBE KAYNAKLARI (EPISODES)
+      for (const clip of clipsData) {
+        if (!clip.kaynak) continue;
 
-      const youtubeId = clip.kaynak.youtubeId;
-      const episodeUrl = `https://www.youtube.com/watch?v=${youtubeId}`;
+        const youtubeId = clip.kaynak.youtubeId;
+        const episodeUrl = `https://www.youtube.com/watch?v=${youtubeId}`;
 
-      if (!episodeIds.has(youtubeId)) {
-        const [savedEpisode] = await tx
-          .insert(episodes)
-          .values({
-            title: clip.kaynak.videoBasligi,
-            youtubeId,
-            url: episodeUrl,
-          })
-          .onConflictDoUpdate({
-            target: episodes.youtubeId,
-            set: {
+        if (!episodeIds.has(youtubeId)) {
+          const [savedEpisode] = await tx
+            .insert(episodes)
+            .values({
               title: clip.kaynak.videoBasligi,
+              youtubeId,
               url: episodeUrl,
-            },
-          })
-          .returning({ id: episodes.id });
+            })
+            .onConflictDoUpdate({
+              target: episodes.youtubeId,
+              set: {
+                title: clip.kaynak.videoBasligi,
+                url: episodeUrl,
+              },
+            })
+            .returning({ id: episodes.id });
 
-        episodeIds.set(youtubeId, savedEpisode.id);
+          episodeIds.set(youtubeId, savedEpisode.id);
+        }
       }
-    }
 
-    console.log(`${episodeIds.size} YouTube kaynağı aktarıldı.`);
+      console.log(`${episodeIds.size} YouTube kaynağı aktarıldı.`);
 
-    // 5. KLİPLER
-    for (const clip of clipsData) {
-      const episodeId = clip.kaynak
-        ? (episodeIds.get(clip.kaynak.youtubeId) ?? null)
-        : null;
+      // 5. KLİPLER
+      for (const clip of clipsData) {
+        const episodeId = clip.kaynak
+          ? (episodeIds.get(clip.kaynak.youtubeId) ?? null)
+          : null;
 
-      const [savedClip] = await tx
-        .insert(clips)
-        .values({
-          reel: clip.reel,
-          url: clip.url,
-          platform: "instagram",
-          title: clip.baslik,
-          publishedAt: clip.yayinTarihi,
-          cover: `/kapaklar/${clip.reel}.jpg`,
-          episodeId,
-        })
-        .onConflictDoUpdate({
-          target: clips.reel,
-          set: {
+        const [savedClip] = await tx
+          .insert(clips)
+          .values({
+            reel: clip.reel,
             url: clip.url,
             platform: "instagram",
             title: clip.baslik,
             publishedAt: clip.yayinTarihi,
             cover: `/kapaklar/${clip.reel}.jpg`,
             episodeId,
-          },
-        })
-        .returning({ id: clips.id });
+          })
+          .onConflictDoUpdate({
+            target: clips.reel,
+            set: {
+              url: clip.url,
+              platform: "instagram",
+              title: clip.baslik,
+              publishedAt: clip.yayinTarihi,
+              cover: `/kapaklar/${clip.reel}.jpg`,
+              episodeId,
+            },
+          })
+          .returning({ id: clips.id });
 
-      clipIds.set(clip.reel, savedClip.id);
+        clipIds.set(clip.reel, savedClip.id);
 
-      // 6. KİŞİ - KLİP İLİŞKİLERİ
-      // Önce bu klibin eski ilişkilerini temizle.
-      await tx.delete(clipPeople).where(eq(clipPeople.clipId, savedClip.id));
+        // 6. KİŞİ - KLİP İLİŞKİLERİ
+        // Önce bu klibin eski ilişkilerini temizle.
+        await tx.delete(clipPeople).where(eq(clipPeople.clipId, savedClip.id));
 
-      for (const personName of clip.kisiler) {
-        const personId = personIds.get(personName);
+        for (const personName of clip.kisiler) {
+          const personId = personIds.get(personName);
 
-        if (!personId) {
-          throw new Error(
-            `Kişi bulunamadı: ${personName} (Klip: ${clip.reel})`,
-          );
+          // Kişi kaydı geçersiz olduğu için aktarılmadıysa bütün aktarımı durdurmak yerine
+          // sadece bu bağlantıyı atlıyoruz; klip ve diğer kişiler yine aktarılıyor.
+          if (!personId) {
+            relationErrors.push({
+              fileName: "ornek-api.json",
+              recordIndex: clip.recordIndex,
+              recordIdentifier: clip.reel,
+              fieldName: "kisiler",
+              errorMessage: `Kişi bulunamadı: ${personName}. Klip-kişi bağlantısı kurulmadı.`,
+            });
+            console.error(
+              `[ATLANAN BAĞLANTI] Klip: ${clip.reel} | Kişi bulunamadı: ${personName}`,
+            );
+            continue;
+          }
+
+          const note = peopleData
+            .find((person) => person.name === personName)
+            ?.clipNotes?.find((item) => item.reel === clip.reel);
+
+          await tx.insert(clipPeople).values({
+            clipId: savedClip.id,
+            personId,
+            topic: note?.topic ?? "klip",
+            quote: note?.quote ?? null,
+          });
         }
-
-        const note = peopleData
-          .find((person) => person.name === personName)
-          ?.clipNotes?.find((item) => item.reel === clip.reel);
-
-        await tx.insert(clipPeople).values({
-          clipId: savedClip.id,
-          personId,
-          topic: note?.topic ?? "klip",
-          quote: note?.quote ?? null,
-        });
       }
-    }
 
-    console.log(`${clipIds.size} klip aktarıldı.`);
-  });
+      console.log(`${clipIds.size} klip aktarıldı.`);
+    });
+  } finally {
+    // finally: transaction başarılı da olsa çökse de (rollback) bu loglar kalsın.
+    // db ile (tx değil) yazıyoruz ki rollback'ten etkilenmesin.
+    if (relationErrors.length > 0) {
+      await db
+        .insert(importLogs)
+        .values(invalidRecordsSchema.parse(relationErrors));
+      console.log(
+        `${relationErrors.length} atlanan bağlantı import_logs tablosuna yazıldı.`,
+      );
+    }
+  }
 
   // 7. TABLO KAYIT SAYILARI
   const tables = [
