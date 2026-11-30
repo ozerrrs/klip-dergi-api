@@ -41,3 +41,49 @@ The following screenshots show the migration history and database tables in DBea
 The complete database schema, including tables, columns, primary keys, foreign keys and relationships, is documented in the Draw.io ER diagram.
 
 ![Database ER Diagram](notlar/klip-dergi-schema.drawio.png)
+
+# install fastify
+
+npm install fastify
+npm install zod
+npm run dev
+
+# Turkish Case-Insensitive Search
+
+Türkçe büyük/küçük harf farklılıklarından kaynaklanan arama problemini çözmek için toLocaleLowerCase("tr-TR") kullanılmıştır.
+
+normalizeTurkish() fonksiyonu:
+
+trim(): Başındaki ve sonundaki boşlukları temizler.
+
+toLocaleLowerCase("tr-TR"): Metni Türkçe yerel ayarına göre küçük harfe dönüştürür.
+
+startsWithAnyWord() fonksiyonu:
+
+Aranan metni ve kaynak metni normalize eder.
+
+startsWith(): Metnin veya kelimenin aranan ifadeyle başlayıp başlamadığını kontrol eder.
+
+split(/\s+/u): Metni bir veya daha fazla boşluk karakterine göre kelimelerine ayırır.
+
+\s: Boşluk, tab ve satır sonu gibi boşluk karakterlerini ifade eder.
+
++: Bir veya daha fazla tekrar anlamına gelir.
+
+u: Unicode modunu etkinleştirir.(const text = "Merhaba 👩‍💻 Dünya";)
+
+Kelimelerden herhangi birinin başlangıcında eşleşme arar.
+
+Kelimenin ortasındaki eşleşmeleri kabul etmez.
+
+Örnekler:
+
+IŞIK ve ışık aynı şekilde eşleşir.
+
+İLKER ve ilker aynı şekilde eşleşir.
+
+harekete geçmek metninde geç eşleşir.
+
+harekete geçmek metninde kip eşleşmez.
+
+https://www.postman.com/bookstore-8886/klip-deri-api/collection/790htud/klip-deri-api?sideView=agentMode
