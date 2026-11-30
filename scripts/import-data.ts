@@ -10,7 +10,7 @@ import {
   clipPeople,
   importLogs,
 } from "../src/db/schema";
-import { and, eq, count } from "drizzle-orm";
+import { and, eq, count, inArray } from "drizzle-orm";
 
 import {
   personImportSchema,
@@ -286,8 +286,20 @@ export async function importData() {
         clipIds.set(clip.reel, savedClip.id);
 
         // 6. KİŞİ - KLİP İLİŞKİLERİ
-        // Önce bu klibin eski ilişkilerini temizle.
-        await tx.delete(clipPeople).where(eq(clipPeople.clipId, savedClip.id));
+        // Önce bu klibin eski ilişkilerini temizle; ama SADECE bu import'ta geçerli olan
+        // kişilerinkini. Kaydı geçersiz olup atlanan kişinin eski bağlantısı silinmesin,
+        // "atlamak" o kişiye hiç dokunmamak demek (veri düzeltilince sonraki import günceller).
+        const validPersonIds = [...personIds.values()];
+        if (validPersonIds.length > 0) {
+          await tx
+            .delete(clipPeople)
+            .where(
+              and(
+                eq(clipPeople.clipId, savedClip.id),
+                inArray(clipPeople.personId, validPersonIds),
+              ),
+            );
+        }
 
         for (const personName of clip.kisiler) {
           const personId = personIds.get(personName);
@@ -300,7 +312,7 @@ export async function importData() {
               recordIndex: clip.recordIndex,
               recordIdentifier: clip.reel,
               fieldName: "kisiler",
-              errorMessage: `Kişi bulunamadı: ${personName}. Klip-kişi bağlantısı kurulmadı.`,
+              errorMessage: `Kişi bulunamadı: ${personName}. Klip-kişi bağlantısı güncellenmedi, varsa eskisi korundu.`,
             });
             console.error(
               `[ATLANAN BAĞLANTI] Klip: ${clip.reel} | Kişi bulunamadı: ${personName}`,
