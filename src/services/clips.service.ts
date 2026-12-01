@@ -3,6 +3,7 @@ import { clips, clipPeople, people, episodes } from "../db/schema";
 import { eq } from "drizzle-orm";
 
 type Database = ReturnType<typeof createDb>["db"];
+
 export async function getAllClips(db: Database) {
   const clipDetails = await db
     .select({
@@ -16,8 +17,8 @@ export async function getAllClips(db: Database) {
       youtubeId: episodes.youtubeId,
     })
     .from(clips)
-    .innerJoin(clipPeople, eq(clips.id, clipPeople.clipId))
-    .innerJoin(people, eq(clipPeople.personId, people.id))
+    .leftJoin(clipPeople, eq(clips.id, clipPeople.clipId))
+    .leftJoin(people, eq(clipPeople.personId, people.id))
     .leftJoin(episodes, eq(clips.episodeId, episodes.id));
 
   const clipsMap = new Map<
@@ -58,7 +59,7 @@ export async function getAllClips(db: Database) {
       clipsMap.set(row.id, clip);
     }
 
-    if (!clip.kisiler.includes(row.personName)) {
+    if (row.personName && !clip.kisiler.includes(row.personName)) {
       clip.kisiler.push(row.personName);
     }
   }

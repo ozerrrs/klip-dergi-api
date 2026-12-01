@@ -110,7 +110,7 @@ export const clips = pgTable("clips", {
     mode: "date",
   }).notNull(),
 
-  cover: text("cover").notNull(),
+  cover: text("cover"),
 
   episodeId: uuid("episode_id").references(() => episodes.id, {
     onDelete: "set null",
@@ -118,6 +118,29 @@ export const clips = pgTable("clips", {
 
   // Bölüm içindeki zaman: ör. 12:34
   sourceTimestamp: varchar("source_timestamp", { length: 20 }),
+  // Nullable: kaynak veride (ornek-api.json) sayfa bilgisi yok, bilinmiyorsa null kalır
+  page: varchar("page", { length: 100 }),
+});
+
+export const clipMetrics = pgTable("clip_metrics", {
+  id: uuid("id").defaultRandom().primaryKey(),
+
+  clipId: uuid("clip_id")
+    .notNull()
+    .unique()
+    .references(() => clips.id, { onDelete: "cascade" }),
+
+  views: integer("views").notNull().default(0),
+  reach: integer("reach").notNull().default(0),
+  likes: integer("likes").notNull().default(0),
+  saves: integer("saves").notNull().default(0),
+  shares: integer("shares").notNull().default(0),
+  comments: integer("comments").notNull().default(0),
+
+  updatedAt: timestamp("updated_at", {
+    withTimezone: true,
+    mode: "date",
+  }).notNull(),
 });
 
 // 7. CLIP_PEOPLE — Klip ve kişi arasındaki çoktan çoğa ilişki
