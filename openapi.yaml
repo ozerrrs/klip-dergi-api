@@ -2,7 +2,7 @@
 #   npx @redocly/cli lint openapi.yaml
 # OpenAPI kurallarına uyuyor mu, kırık $ref var mı diye bakar.
 # Beklenen sonuç: "Woohoo! Your API description is valid. 🎉" (0 hata).
-# Kalan uyarılar bilinçli: 4xx yok (bu uçlar kullanıcı hatasıyla başarısız olamıyor),
+# Kalan uyarılar bilinçli: /topics ve /clips'te 4xx yok (parametre almıyorlar),
 # lisans yok, sunucu adresi sadece localhost.
 
 openapi: 3.1.0
@@ -75,8 +75,11 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/PersonData"
+        # Bilinmeyen sorgu parametresi (ör. ?abc=1) → 400 (people.schema.ts: .strict())
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "500":
-          description: Unexpected server error.
+          $ref: "#/components/responses/ServerError"
 
   /people/{slug}:
     get:
@@ -99,12 +102,13 @@ paths:
                 # people.json'daki tek bir kişinin biçimi
                 $ref: "#/components/schemas/PersonData"
         "400":
-          description: Invalid slug (contains characters that are not allowed).
+          # Açıklama farklı ama gövde aynı: { message }
+          $ref: "#/components/responses/BadRequest"
         "404":
           # Site bugün bulamadığı kişide notFound() ile 404 sayfası gösteriyor.
-          description: No person with this slug.
+          $ref: "#/components/responses/NotFound"
         "500":
-          description: Unexpected server error.
+          $ref: "#/components/responses/ServerError"
 
   # Sitedeki arama kutusunun öneri listesi (AramaKutusu.tsx: eslesme, EN_FAZLA = 5)
   /suggestions:
@@ -138,8 +142,11 @@ paths:
                 maxItems: 5
                 items:
                   $ref: "#/components/schemas/PersonSuggestion"
+        # Bilinmeyen sorgu parametresi → 400 (people.schema.ts: .strict())
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "500":
-          description: Unexpected server error.
+          $ref: "#/components/responses/ServerError"
 
   # const konular: string[] = [];
   # for (const kisi of tumKisiler) {
@@ -170,7 +177,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/TopicList"
         "500":
-          description: Unexpected server error.
+          $ref: "#/components/responses/ServerError"
 # (//)
   /clips:
     get:
@@ -190,9 +197,31 @@ paths:
               schema:
                 $ref: "#/components/schemas/ClipFeed"
         "500":
-          description: Unexpected server error.
+          $ref: "#/components/responses/ServerError"
 
 components:
+  # Bütün hata yanıtları aynı gövdeyi döner (app.ts'teki tek hata işleyici).
+  # Bir kez tanımlayıp $ref ile kullanıyoruz: değişirse tek yerden değişsin.
+  responses:
+    BadRequest:
+      description: Invalid request (unknown query parameter or invalid slug).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: Record not found.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    ServerError:
+      description: Unexpected server error. Details (SQL, stack trace) are never sent.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+
 # /kisiler/nevzat-aydin)
   parameters:
     Slug:
@@ -513,3 +542,15 @@ components:
           items:
             type: string
           example: [girişimcilik, başarısızlık]
+
+    # src/schemas/error.schema.ts (Zod) ile aynı: { message: string }
+    # additionalProperties: false → stack, sql gibi fazladan alan sızarsa sözleşme testi yakalar
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required: [message]
+      properties:
+        message:
+          type: string
+          minLength: 1
+          example: Kişi bulunamadı.

@@ -1,15 +1,47 @@
 import { describe, it, expect } from "vitest";
 import { app, testDb } from "./setup";
 
-import {
-  people,
-  clips,
-  clipPeople,
-  podcasts,
-  episodes,
-} from "../../src/db/schema";
 import { validateOpenApi } from "../helpers/openapi-contract";
 import { isValidSiteClipFeed } from "../helpers/clip-contract-zod";
+import {
+  createPerson,
+  createClip,
+  createPodcast,
+  createEpisode,
+  linkClip,
+} from "../helpers/factories";
+
+// Şema testleri boş listeyle anlamsız: { klipler: [] } her şemadan geçer.
+// Bu yüzden people.json'a benzeyen gerçekçi veri ekliyoruz:
+// biri kaynaklı (kaynak alanı dolu), biri kaynaksız (kaynak hiç yok) iki klip.
+// Yalnızca bu dosyada kullanıldığı için helpers'a taşınmadı.
+async function seedRealisticClips() {
+  const nevzat = await createPerson(testDb, { name: "Nevzat Aydın" });
+  const hamdi = await createPerson(testDb, { name: "Hamdi Ulukaya" });
+
+  const podcast = await createPodcast(testDb);
+  const episode = await createEpisode(testDb, {
+    podcastId: podcast.id,
+    title: "Nevzat Aydın ile Girişimcilik",
+    // Gerçek biçimde bir YouTube kimliği (site 11 karakter bekliyor)
+    youtubeId: "sD09TB7M7u4",
+  });
+
+  const withSource = await createClip(testDb, {
+    reel: "Ddqm-BsAxNj",
+    title: "Başarısızlıktan korkma",
+    episodeId: episode.id,
+  });
+  // reel'de "_" var: sitenin reel regex'i ([\w-]) bunu kabul etmeli
+  const withoutSource = await createClip(testDb, {
+    reel: "Ab_12cd-34E",
+    title: "Ekip kurmak",
+  });
+
+  await linkClip(testDb, { person: nevzat, clip: withSource, topic: "girişimcilik" });
+  await linkClip(testDb, { person: nevzat, clip: withoutSource, topic: "ekip" });
+  await linkClip(testDb, { person: hamdi, clip: withoutSource, topic: "ekip" });
+}
 
 describe("GET /clips", () => {
   it("boş veritabanında boş klip listesi dönmeli", async () => {
@@ -25,35 +57,14 @@ describe("GET /clips", () => {
   });
 
   it("bir klip ve ilişkili kişiyi doğru döndürmeli", async () => {
-    const [person] = await testDb
-      .insert(people)
-      .values({
-        slug: "test-kisi",
-        name: "Test Kişisi",
-        bio: "Test biyografisi",
-        dek: "Test açıklaması",
-        updatedAt: new Date("2026-01-01T12:00:00Z"),
-        editor: "Test Editörü",
-      })
-      .returning();
-
-    const [clip] = await testDb
-      .insert(clips)
-      .values({
-        reel: "test-reel",
-        url: "https://example.com/test-reel",
-        platform: "instagram",
-        title: "Test Klip Başlığı",
-        publishedAt: new Date("2026-01-01T12:00:00Z"),
-        cover: "https://example.com/cover.jpg",
-      })
-      .returning();
-
-    await testDb.insert(clipPeople).values({
-      clipId: clip.id,
-      personId: person.id,
-      topic: "Yazılım",
+    const person = await createPerson(testDb, { name: "Test Kişisi" });
+    const clip = await createClip(testDb, {
+      reel: "test-reel",
+      title: "Test Klip Başlığı",
+      publishedAt: new Date("2026-01-01T12:00:00Z"),
     });
+
+    await linkClip(testDb, { person, clip, topic: "Yazılım" });
 
     const response = await app.inject({
       method: "GET",
@@ -61,11 +72,12 @@ describe("GET /clips", () => {
     });
 
     expect(response.statusCode).toBe(200);
+    // Beklenen yanıtın tamamı yazılı: alan adı/biçim değişirse site bozulur
     expect(response.json()).toEqual({
       klipler: [
         {
           reel: "test-reel",
-          url: "https://example.com/test-reel",
+          url: "https://www.instagram.com/reel/test-reel/",
           yayinTarihi: "2026-01-01T12:00:00.000Z",
           baslik: "Test Klip Başlığı",
           kisiler: ["Test Kişisi"],
@@ -75,52 +87,13 @@ describe("GET /clips", () => {
   });
 
   it("aynı klibe bağlı birden fazla kişiyi döndürmeli", async () => {
-    const [person1, person2] = await testDb
-      .insert(people)
-      .values([
-        {
-          slug: "test-kisi-1",
-          name: "Birinci Kişi",
-          bio: "Biyografi 1",
-          dek: "Açıklama 1",
-          updatedAt: new Date("2026-01-01T12:00:00Z"),
-          editor: "Test",
-        },
-        {
-          slug: "test-kisi-2",
-          name: "İkinci Kişi",
-          bio: "Biyografi 2",
-          dek: "Açıklama 2",
-          updatedAt: new Date("2026-01-01T12:00:00Z"),
-          editor: "Test",
-        },
-      ])
-      .returning();
+    const person1 = await createPerson(testDb, { name: "Birinci Kişi" });
+    const person2 = await createPerson(testDb, { name: "İkinci Kişi" });
+    const clip = await createClip(testDb);
 
-    const [clip] = await testDb
-      .insert(clips)
-      .values({
-        reel: "ortak-reel",
-        url: "https://example.com/ortak-reel",
-        platform: "instagram",
-        title: "Ortak Klip",
-        publishedAt: new Date("2026-01-01T12:00:00Z"),
-        cover: "https://example.com/cover.jpg",
-      })
-      .returning();
-
-    await testDb.insert(clipPeople).values([
-      {
-        clipId: clip.id,
-        personId: person1.id,
-        topic: "Yazılım",
-      },
-      {
-        clipId: clip.id,
-        personId: person2.id,
-        topic: "Girişimcilik",
-      },
-    ]);
+    // Aynı klip, iki kişi: yanıtta klip bir kez, kisiler'de iki ad olmalı
+    await linkClip(testDb, { person: person1, clip, topic: "Yazılım" });
+    await linkClip(testDb, { person: person2, clip, topic: "Girişimcilik" });
 
     const response = await app.inject({
       method: "GET",
@@ -137,57 +110,16 @@ describe("GET /clips", () => {
   });
 
   it("klibin podcast bölüm bilgilerini kaynak alanında döndürmeli", async () => {
-    const [person] = await testDb
-      .insert(people)
-      .values({
-        slug: "podcast-test-kisi",
-        name: "Podcast Test Kişisi",
-        bio: "Test biyografisi",
-        dek: "Test açıklaması",
-        updatedAt: new Date("2026-01-01T12:00:00Z"),
-        editor: "Test",
-      })
-      .returning();
-
-    const [podcast] = await testDb
-      .insert(podcasts)
-      .values({
-        slug: "test-podcast",
-        name: "Test Podcast",
-        host: "Test Sunucusu",
-        url: "https://example.com/podcast",
-        platforms: ["youtube"],
-      })
-      .returning();
-
-    const [episode] = await testDb
-      .insert(episodes)
-      .values({
-        podcastId: podcast.id,
-        title: "Test Podcast Bölümü",
-        youtubeId: "abc12345678",
-        url: "https://example.com/episode",
-      })
-      .returning();
-
-    const [clip] = await testDb
-      .insert(clips)
-      .values({
-        reel: "podcast-test-reel",
-        url: "https://example.com/reel",
-        platform: "instagram",
-        title: "Podcast Klip Başlığı",
-        publishedAt: new Date("2026-01-01T12:00:00Z"),
-        cover: "https://example.com/cover.jpg",
-        episodeId: episode.id,
-      })
-      .returning();
-
-    await testDb.insert(clipPeople).values({
-      clipId: clip.id,
-      personId: person.id,
-      topic: "Teknoloji",
+    const person = await createPerson(testDb);
+    const podcast = await createPodcast(testDb);
+    const episode = await createEpisode(testDb, {
+      podcastId: podcast.id,
+      title: "Test Podcast Bölümü",
+      youtubeId: "abc12345678",
     });
+    const clip = await createClip(testDb, { episodeId: episode.id });
+
+    await linkClip(testDb, { person, clip, topic: "Teknoloji" });
 
     const response = await app.inject({
       method: "GET",
@@ -202,6 +134,8 @@ describe("GET /clips", () => {
   });
 
   it("yanıt OpenAPI ClipFeed şemasına uymalı", async () => {
+    await seedRealisticClips();
+
     const response = await app.inject({
       method: "GET",
       url: "/clips",
@@ -209,10 +143,73 @@ describe("GET /clips", () => {
 
     expect(response.statusCode).toBe(200);
 
+    // Veri gerçekten geldi mi? Gelmediyse şema testi boş listeyi onaylamış olur
+    expect(response.json().klipler).toHaveLength(2);
+
     const result = validateOpenApi("clipFeed", response.json());
 
     expect(result.success).toBe(true);
     expect(result.errors).toEqual([]);
+  });
+
+  describe("site şeması (klip-semasi.ts)", () => {
+    it("her kayıt sitenin KlipSemasi'na uymalı (uymayan kayıt sitede görünmez)", async () => {
+      await seedRealisticClips();
+
+      const response = await app.inject({
+        method: "GET",
+        url: "/clips",
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json().klipler).toHaveLength(2);
+
+      const result = isValidSiteClipFeed(response.json());
+
+      // errors önce: test kırılırsa hangi kaydın hangi alanının bozuk olduğu görünsün
+      expect(result.errors).toEqual([]);
+      expect(result.success).toBe(true);
+    });
+
+    it("site şemasına uymayan kaydı yakalamalı", () => {
+      // Yardımcı fonksiyonun kendi testi: her şeye "geçti" diyen bir kontrol işe yaramaz
+      const result = isValidSiteClipFeed({
+        klipler: [
+          {
+            reel: "Ddqm-BsAxNj",
+            url: "https://www.instagram.com/reel/Ddqm-BsAxNj/",
+            yayinTarihi: "2026-09-24",
+            baslik: "Geçerli klip",
+            kisiler: ["Nevzat Aydın"],
+          },
+          {
+            reel: "bozuk kayit", // boşluk var: regex'e uymaz
+            url: "https://www.instagram.com/reel/x/",
+            yayinTarihi: "2026-09-24",
+            baslik: "Kişisiz klip",
+            kisiler: [], // site en az bir kişi istiyor
+            kaynak: { videoBasligi: "Bölüm", youtubeId: "kisa" }, // 11 karakter değil
+          },
+        ],
+      });
+
+      expect(result.success).toBe(false);
+      // Hatalar yalnızca 2. kayda (index 1) ait olmalı: bozuk kayıt diğerini yakmasın
+      // "index" in: dış kap hatalarında index yok, TypeScript'e önce varlığını kanıtlıyoruz
+      expect(
+        result.errors.every((error) => "index" in error && error.index === 1),
+      ).toBe(true);
+      expect(result.errors.map((error) => error.path.join("."))).toEqual(
+        expect.arrayContaining(["reel", "kisiler", "kaynak.youtubeId"]),
+      );
+    });
+
+    it("dış kap (klipler listesi) bozuksa yakalamalı", () => {
+      const result = isValidSiteClipFeed({ clips: [] });
+
+      expect(result.success).toBe(false);
+      expect(result.errors.length).toBeGreaterThan(0);
+    });
   });
 
   it("OpenAPI şemasına uymayan yanıtı reddetmeli", () => {

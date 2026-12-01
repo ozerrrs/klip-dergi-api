@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { mkdir, writeFile } from "node:fs/promises";
-import { db, pool } from "../src/db/index";
+import { createDb } from "../src/db/index";
 import {
   people,
   photos,
@@ -10,7 +10,11 @@ import {
   clipPeople,
 } from "../src/db/schema";
 import { count } from "drizzle-orm";
-import { importData } from "./import-data";
+import { importData, readDataFiles } from "./import-data";
+
+// Sayım için kendi bağlantısı gerekiyor; importData'ya da aynı db veriliyor
+const { db, pool } = createDb(process.env.DATABASE_URL!);
+const { rawPeople, rawClips } = readDataFiles();
 
 const tables = [
   ["people", people],
@@ -36,11 +40,11 @@ async function getCounts(): Promise<Record<string, number>> {
 async function runTest() {
   try {
     console.log("İlk import çalıştırılıyor...");
-    await importData();
+    await importData(db, rawPeople, rawClips);
     const firstRun = await getCounts();
 
     console.log("\nİkinci import çalıştırılıyor...");
-    await importData();
+    await importData(db, rawPeople, rawClips);
     const secondRun = await getCounts();
 
     const lines: string[] = [];

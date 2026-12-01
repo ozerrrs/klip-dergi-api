@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { app, testDb } from "./setup";
-import { people, clips, clipPeople } from "../../src/db/schema";
 import { validateOpenApi } from "../helpers/openapi-contract";
+import { createPerson, createClip, linkClip } from "../helpers/factories";
 
 describe("GET /topics", () => {
   it("veritabanında konu yoksa boş dizi dönmeli", async () => {
@@ -15,54 +15,13 @@ describe("GET /topics", () => {
   });
 
   it("konuları tekrarsız ve doğru sırayla döndürmeli", async () => {
-    const [person] = await testDb
-      .insert(people)
-      .values({
-        slug: "test-kisi",
-        name: "Test Kişi",
-        bio: "Test biyografisi",
-        dek: "Test açıklaması",
-        updatedAt: new Date("2026-01-01T12:00:00Z"),
-        editor: "Test Editörü",
-      })
-      .returning();
+    const person = await createPerson(testDb);
+    // reel adları önemli: servis bir kişinin kliplerini reel'e göre sıralıyor (a → b)
+    const firstClip = await createClip(testDb, { reel: "a-reel" });
+    const secondClip = await createClip(testDb, { reel: "b-reel" });
 
-    const [firstClip] = await testDb
-      .insert(clips)
-      .values({
-        reel: "a-reel",
-        url: "https://example.com/a-reel",
-        platform: "instagram",
-        title: "İlk klip",
-        publishedAt: new Date("2026-01-01"),
-        cover: "https://example.com/cover-a.jpg",
-      })
-      .returning();
-
-    const [secondClip] = await testDb
-      .insert(clips)
-      .values({
-        reel: "b-reel",
-        url: "https://example.com/b-reel",
-        platform: "instagram",
-        title: "İkinci klip",
-        publishedAt: new Date("2026-01-02"),
-        cover: "https://example.com/cover-b.jpg",
-      })
-      .returning();
-
-    await testDb.insert(clipPeople).values([
-      {
-        personId: person.id,
-        clipId: firstClip.id,
-        topic: "Yazılım",
-      },
-      {
-        personId: person.id,
-        clipId: secondClip.id,
-        topic: "Girişimcilik",
-      },
-    ]);
+    await linkClip(testDb, { person, clip: firstClip, topic: "Yazılım" });
+    await linkClip(testDb, { person, clip: secondClip, topic: "Girişimcilik" });
 
     const response = await app.inject({
       method: "GET",
@@ -70,16 +29,27 @@ describe("GET /topics", () => {
     });
 
     expect(response.statusCode).toBe(200);
+    // Alfabetik değil: ilk görülen konu önce ("Y" > "G" olsa da Yazılım başta)
     expect(response.json()).toEqual(["Yazılım", "Girişimcilik"]);
   });
 
   it("yanıt OpenAPI TopicList şemasına uymalı", async () => {
+    // Boş liste her şemadan geçer; uniqueItems kuralını denemek için
+    // aynı konuyu iki klipte kullanıyoruz (yanıtta bir kez çıkmalı)
+    const person = await createPerson(testDb);
+
+    for (const topic of ["ekip", "ekip", "risk almak"]) {
+      const clip = await createClip(testDb);
+      await linkClip(testDb, { person, clip, topic });
+    }
+
     const response = await app.inject({
       method: "GET",
       url: "/topics",
     });
 
     expect(response.statusCode).toBe(200);
+    expect(response.json()).toHaveLength(2);
 
     const result = validateOpenApi("topics", response.json());
 

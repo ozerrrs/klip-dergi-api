@@ -1,22 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { app, testDb } from "./setup";
-import { people, clips, clipPeople } from "../../src/db/schema";
 import { validateOpenApi } from "../helpers/openapi-contract";
-async function createTestPerson(slug: string, name: string) {
-  const [person] = await testDb
-    .insert(people)
-    .values({
-      slug,
-      name,
-      bio: `${name} biyografisi`,
-      dek: `${name} açıklaması`,
-      updatedAt: new Date("2026-01-01T12:00:00Z"),
-      editor: "Test Editörü",
-    })
-    .returning();
-
-  return person;
-}
+import { seedSearchPeople } from "../helpers/search-fixtures";
+import { createPerson } from "../helpers/factories";
 
 describe("GET /suggestions", () => {
   it("boş aramada boş liste dönmeli", async () => {
@@ -30,7 +16,7 @@ describe("GET /suggestions", () => {
   });
 
   it("eşleşen kişiler için öneri dönmeli", async () => {
-    await createTestPerson("ayse-ozer", "Ayşe Özer");
+    await createPerson(testDb, { slug: "ayse-ozer", name: "Ayşe Özer" });
 
     const response = await app.inject({
       method: "GET",
@@ -48,7 +34,8 @@ describe("GET /suggestions", () => {
 
   it("en fazla 5 öneri döndürmeli", async () => {
     for (let i = 1; i <= 6; i++) {
-      await createTestPerson(`test-kisi-${i}`, `Test Kişi ${i}`);
+      // Varsayılan ad "Test Kişi N": hepsi "Test" aramasıyla eşleşir
+      await createPerson(testDb);
     }
 
     const response = await app.inject({
@@ -71,7 +58,7 @@ describe("GET /suggestions", () => {
   });
 
   it("yanıt OpenAPI PersonSuggestion şemasına uymalı", async () => {
-    await createTestPerson("ayse-ozer", "Ayşe Özer");
+    await createPerson(testDb, { slug: "ayse-ozer", name: "Ayşe Özer" });
 
     const response = await app.inject({
       method: "GET",
@@ -93,5 +80,52 @@ describe("GET /suggestions", () => {
     });
 
     expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({
+      message: "Geçersiz sorgu parametreleri.",
+    });
+    expect(validateOpenApi("errorResponse", response.json()).errors).toEqual(
+      [],
+    );
+  });
+
+  it("dizi biçimindeki parametrede (search[]) 400 dönmeli", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/suggestions?search%5B%5D=Elon",
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({
+      message: "Geçersiz sorgu parametreleri.",
+    });
+  });
+
+  it("tek harfle arama: yalnızca kelimesi o harfle başlayanlar gelmeli (a → Aydın)", async () => {
+    await seedSearchPeople(testDb);
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/suggestions?search=a",
+    });
+
+    expect(response.statusCode).toBe(200);
+    // Hamdi Ulukaya'da "a" var ama kelime ortasında → gelmemeli
+    expect(response.json()).toEqual([
+      { name: "Nevzat Aydın", slug: "nevzat-aydin", topics: ["girişimcilik"] },
+    ]);
+  });
+
+  it("büyük harfle arama: harf duyarsız olmalı (NEV → Nevzat)", async () => {
+    await seedSearchPeople(testDb);
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/suggestions?search=NEV",
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual([
+      { name: "Nevzat Aydın", slug: "nevzat-aydin", topics: ["girişimcilik"] },
+    ]);
   });
 });

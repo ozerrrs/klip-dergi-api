@@ -46,6 +46,11 @@ const validators = {
   topics: createValidator({
     $ref: "#/components/schemas/TopicList",
   }),
+
+  // 400, 404 ve 500 aynı gövdeyi döner; hepsi bununla kontrol edilir
+  errorResponse: createValidator({
+    $ref: "#/components/schemas/ErrorResponse",
+  }),
 };
 
 export function validateOpenApi(
