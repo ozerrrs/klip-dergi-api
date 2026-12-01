@@ -95,3 +95,9 @@ harekete geçmek metninde geç eşleşir.
 harekete geçmek metninde kip eşleşmez.
 
 https://www.postman.com/bookstore-8886/klip-deri-api/collection/790htud/klip-deri-api?sideView=agentMode
+
+# Test
+
+npm test
+npm run test:watch
+npx tsc --noEmit

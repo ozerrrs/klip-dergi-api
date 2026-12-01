@@ -1,6 +1,10 @@
-import { app } from "./app";
+import { buildApp } from "./app";
+import { createDb } from "./db";
 
 const start = async () => {
+  const { db, pool } = createDb(process.env.DATABASE_URL!);
+  const app = buildApp(db);
+
   try {
     await app.listen({
       port: 3000,
@@ -8,6 +12,7 @@ const start = async () => {
     });
   } catch (error) {
     app.log.error(error);
+    await pool.end();
     process.exit(1);
   }
 };

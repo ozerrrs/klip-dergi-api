@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { readFileSync } from "node:fs";
-import { db, pool } from "../src/db/index";
+import { createDb } from "../src/db/index";
 import {
   people,
   photos,
@@ -19,18 +19,13 @@ import {
   invalidRecordsSchema,
   type InvalidRecord,
 } from "../src/schemas/import.schema";
-// JSON dosyalarını oku
-const rawPeople: unknown = JSON.parse(
-  readFileSync("src/data/people.json", "utf-8"),
-);
 
-const rawClips: unknown = JSON.parse(
-  readFileSync("src/data/ornek-api.json", "utf-8"),
-);
-const invalidRecords: InvalidRecord[] = [];
-// Hatalı kayıtları logla
+type Database = ReturnType<typeof createDb>["db"];
 
+// Hatalı kayıtları logla. Liste parametre olarak geliyor (modül seviyesinde değil):
+// importData iki kez çağrılınca önceki çağrının log'ları tekrar yazılmasın.
 function logInvalidRecord(
+  invalidRecords: InvalidRecord[],
   fileName: string,
   index: number,
   record: unknown,
@@ -67,45 +62,66 @@ function logInvalidRecord(
   }
 }
 
-// PEOPLE kayıtlarını tek tek doğrula
-if (!Array.isArray(rawPeople)) {
-  throw new Error("people.json bir dizi olmalıdır.");
-}
+// Veritabanına dokunmadan doğrular. Ayrı fonksiyon: dosyanın dış yapısı bozuksa
+// importData daha hiçbir şey yazmadan dursun (önce hepsini doğrula, sonra yaz).
+export function validateImportData(rawPeople: unknown, rawClips: unknown) {
+  const invalidRecords: InvalidRecord[] = [];
 
-const peopleData = rawPeople.flatMap((record, index) => {
-  const result = personImportSchema.safeParse(record);
-
-  if (!result.success) {
-    logInvalidRecord("people.json", index, record, result.error.issues);
-    return [];
+  // Dış yapı bozuksa tek tek kayıt atlamanın anlamı yok: bütün aktarım durur
+  if (!Array.isArray(rawPeople)) {
+    throw new Error("people.json bir dizi olmalıdır.");
   }
 
-  return [result.data];
-});
+  const clipsFileResult = clipsFileSchema.safeParse(rawClips);
 
-// CLIPS dosyasının ana yapısını doğrula
-const clipsFileResult = clipsFileSchema.safeParse(rawClips);
-
-if (!clipsFileResult.success) {
-  throw new Error("ornek-api.json dosyasının yapısı geçersiz.");
-}
-
-// KLİP kayıtlarını tek tek doğrula
-const clipsData = clipsFileResult.data.klipler.flatMap((record, index) => {
-  const result = clipImportSchema.safeParse(record);
-
-  if (!result.success) {
-    logInvalidRecord("ornek-api.json", index, record, result.error.issues);
-    return [];
+  if (!clipsFileResult.success) {
+    throw new Error("ornek-api.json dosyasının yapısı geçersiz.");
   }
 
-  // Dosyadaki sırayı saklıyoruz: geçersizler atlandığı için dizideki sıra değişiyor,
-  // ama ilişki hatası log'a yazılırken "dosyada kaçıncı kayıt" bilgisi gerekiyor.
-  return [{ ...result.data, recordIndex: index + 1 }];
-});
-const validatedInvalidRecords = invalidRecordsSchema.parse(invalidRecords);
+  // PEOPLE kayıtlarını tek tek doğrula: bozuk kayıt atlanır, diğerleri devam eder
+  const peopleData = rawPeople.flatMap((record, index) => {
+    const result = personImportSchema.safeParse(record);
 
-console.log(`Toplam hatalı alan: ${validatedInvalidRecords.length}`);
+    if (!result.success) {
+      logInvalidRecord(
+        invalidRecords,
+        "people.json",
+        index,
+        record,
+        result.error.issues,
+      );
+      return [];
+    }
+
+    return [result.data];
+  });
+
+  // KLİP kayıtlarını tek tek doğrula
+  const clipsData = clipsFileResult.data.klipler.flatMap((record, index) => {
+    const result = clipImportSchema.safeParse(record);
+
+    if (!result.success) {
+      logInvalidRecord(
+        invalidRecords,
+        "ornek-api.json",
+        index,
+        record,
+        result.error.issues,
+      );
+      return [];
+    }
+
+    // Dosyadaki sırayı saklıyoruz: geçersizler atlandığı için dizideki sıra değişiyor,
+    // ama ilişki hatası log'a yazılırken "dosyada kaçıncı kayıt" bilgisi gerekiyor.
+    return [{ ...result.data, recordIndex: index + 1 }];
+  });
+
+  return {
+    peopleData,
+    clipsData,
+    invalidRecords: invalidRecordsSchema.parse(invalidRecords),
+  };
+}
 
 // URL'den sosyal medya platformunu belirle
 function getPlatform(url: string): string {
@@ -120,8 +136,22 @@ function getPlatform(url: string): string {
   return hostname;
 }
 
-export async function importData() {
+// db ve ham veri parametre: script .env'deki veritabanını ve gerçek dosyaları verir,
+// testler ise test container'ını ve elle yazılmış (bozuk da olabilen) veriyi verir.
+export async function importData(
+  db: Database,
+  rawPeople: unknown,
+  rawClips: unknown,
+) {
   console.log("Veri aktarımı başlıyor...");
+
+  const {
+    peopleData,
+    clipsData,
+    invalidRecords: validatedInvalidRecords,
+  } = validateImportData(rawPeople, rawClips);
+
+  console.log(`Toplam hatalı alan: ${validatedInvalidRecords.length}`);
 
   // Loglar transaction'dan ÖNCE ve ayrı yazılıyor: aktarım yarıda çökse (rollback)
   // bile hangi kayıtların neden atlandığı tabloda kalsın.
@@ -369,17 +399,38 @@ export async function importData() {
   console.log("\nVeri aktarımı başarıyla tamamlandı!");
 }
 
+// Gerçek dosyaları okur. Ayrı fonksiyon: test-idempotency.ts de aynı dosyaları kullanıyor.
+export function readDataFiles() {
+  return {
+    rawPeople: JSON.parse(
+      readFileSync("src/data/people.json", "utf-8"),
+    ) as unknown,
+    rawClips: JSON.parse(
+      readFileSync("src/data/ornek-api.json", "utf-8"),
+    ) as unknown,
+  };
+}
+
+// Script'lerin giriş noktası: .env'deki veritabanına gerçek dosyaları aktarır.
+// seed.ts ve bu dosya aynı işi yapıyor; kod tek yerde dursun diye burada.
+export async function runImportFromFiles() {
+  const { db, pool } = createDb(process.env.DATABASE_URL!);
+
+  try {
+    const { rawPeople, rawClips } = readDataFiles();
+    await importData(db, rawPeople, rawClips);
+  } catch (error) {
+    console.error("Veri aktarımı başarısız:", error);
+    process.exitCode = 1;
+  } finally {
+    // Bağlantı havuzu kapanmazsa Node açık bağlantıları bekler ve script bitmez.
+    await pool.end();
+  }
+}
+
 // Sadece "npx tsx scripts/import-data.ts" ile doğrudan çalıştırılınca aktarım yapılsın.
 // seed.ts / test-idempotency.ts bu dosyayı import ettiğinde require.main o dosyalar olur,
-// böylece importData() fazladan bir kez daha çalışmaz.
+// böylece aktarım fazladan bir kez daha çalışmaz.
 if (require.main === module) {
-  importData()
-    .catch((error) => {
-      console.error("Veri aktarımı başarısız:", error);
-      process.exitCode = 1;
-    })
-    .finally(async () => {
-      // Bağlantı havuzu kapanmazsa Node açık bağlantıları bekler ve script bitmez.
-      await pool.end();
-    });
+  void runImportFromFiles();
 }

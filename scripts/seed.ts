@@ -1,11 +1,4 @@
-import { importData } from "./import-data";
-import { pool } from "../src/db/index";
+import { runImportFromFiles } from "./import-data";
 
-importData()
-  .catch((error) => {
-    console.error("Veri aktarımı başarısız:", error);
-    process.exitCode = 1;
-  })
-  .finally(async () => {
-    await pool.end();
-  });
+// npm run db:seed → gerçek JSON dosyalarını .env'deki veritabanına aktarır
+void runImportFromFiles();

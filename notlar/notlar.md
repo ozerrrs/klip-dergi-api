@@ -1,0 +1,1 @@
+/topics ve /clips hiç parametre doğrulaması (validation) yapmıyor. /clips?abc=1 200 dönüyor, /people?abc=1 ise 400. Bu ikisine 400 testi yazmak için önce bu davranışa karar vermek gerekiyor.(suna bak ve karar ver)
