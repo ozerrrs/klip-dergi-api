@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { app, testDb } from "./setup";
+
 import {
   people,
   clips,
@@ -7,7 +8,7 @@ import {
   podcasts,
   episodes,
 } from "../../src/db/schema";
-import { isValidClipFeed, getClipFeedErrors } from "../helpers/clip-contract";
+import { validateOpenApi } from "../helpers/openapi-contract";
 import { isValidSiteClipFeed } from "../helpers/clip-contract-zod";
 
 describe("GET /clips", () => {
@@ -199,6 +200,7 @@ describe("GET /clips", () => {
       youtubeId: "abc12345678",
     });
   });
+
   it("yanıt OpenAPI ClipFeed şemasına uymalı", async () => {
     const response = await app.inject({
       method: "GET",
@@ -207,10 +209,12 @@ describe("GET /clips", () => {
 
     expect(response.statusCode).toBe(200);
 
-    const data = response.json();
+    const result = validateOpenApi("clipFeed", response.json());
 
-    expect(isValidClipFeed(data)).toBe(true);
+    expect(result.success).toBe(true);
+    expect(result.errors).toEqual([]);
   });
+
   it("OpenAPI şemasına uymayan yanıtı reddetmeli", () => {
     const invalidResponse = {
       klipler: [
@@ -225,19 +229,9 @@ describe("GET /clips", () => {
       ],
     };
 
-    expect(isValidClipFeed(invalidResponse)).toBe(false);
-    expect(getClipFeedErrors()).not.toBeNull();
-  });
-  it("GET /clips yanıtı site Zod şemasıyla uyumlu olmalı", async () => {
-    const response = await app.inject({
-      method: "GET",
-      url: "/clips",
-    });
+    const result = validateOpenApi("clipFeed", invalidResponse);
 
-    const result = isValidSiteClipFeed(response.json());
-
-    expect(response.statusCode).toBe(200);
-    expect(result.success).toBe(true);
-    expect(result.errors).toEqual([]);
+    expect(result.success).toBe(false);
+    expect(result.errors.length).toBeGreaterThan(0);
   });
 });

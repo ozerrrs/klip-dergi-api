@@ -5,8 +5,10 @@ export default defineConfig({
     globals: true,
     environment: "node",
     include: ["tests/**/*.test.ts"],
-    testTimeout: 120000,
-    hookTimeout: 120000,
+    fileParallelism: false,
+
+    hookTimeout: 60_000,
+    testTimeout: 30_000,
     clearMocks: true,
   },
 });

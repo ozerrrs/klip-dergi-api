@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { app, testDb } from "./setup";
 import { people, clips, clipPeople } from "../../src/db/schema";
+import { validateOpenApi } from "../helpers/openapi-contract";
 
 async function createTestPerson(slug: string, name: string) {
   const [person] = await testDb
@@ -102,5 +103,35 @@ describe("People API", () => {
 
       expect(response.statusCode).toBe(400);
     });
+  });
+  it("yanıt OpenAPI PersonData listesi şemasına uymalı", async () => {
+    await createTestPerson("ayse-ozer", "Ayşe Özer");
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/people",
+    });
+
+    expect(response.statusCode).toBe(200);
+
+    const result = validateOpenApi("peopleList", response.json());
+
+    expect(result.success).toBe(true);
+    expect(result.errors).toEqual([]);
+  });
+  it("kişi detay yanıtı OpenAPI PersonData şemasına uymalı", async () => {
+    await createTestPerson("ayse-ozer", "Ayşe Özer");
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/people/ayse-ozer",
+    });
+
+    expect(response.statusCode).toBe(200);
+
+    const result = validateOpenApi("personData", response.json());
+
+    expect(result.success).toBe(true);
+    expect(result.errors).toEqual([]);
   });
 });
