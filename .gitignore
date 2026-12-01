@@ -12,6 +12,9 @@
 
 # testing
 /coverage
+# npm run test:report her çalıştırmada bunları yeniden üretir
+/reports/test-raporu.pdf
+/reports/test-sonuclari.json
 
 # next.js
 /.next/

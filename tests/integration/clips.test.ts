@@ -38,8 +38,16 @@ async function seedRealisticClips() {
     title: "Ekip kurmak",
   });
 
-  await linkClip(testDb, { person: nevzat, clip: withSource, topic: "girişimcilik" });
-  await linkClip(testDb, { person: nevzat, clip: withoutSource, topic: "ekip" });
+  await linkClip(testDb, {
+    person: nevzat,
+    clip: withSource,
+    topic: "girişimcilik",
+  });
+  await linkClip(testDb, {
+    person: nevzat,
+    clip: withoutSource,
+    topic: "ekip",
+  });
   await linkClip(testDb, { person: hamdi, clip: withoutSource, topic: "ekip" });
 }
 

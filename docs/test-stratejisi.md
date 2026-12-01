@@ -8,6 +8,21 @@ Bu belge üç soruyu cevaplıyor:
 
 Çalıştırmak için: `npm test` (Docker açık olmalı; testler kendi PostgreSQL'ini açar).
 
+### PDF test raporu
+
+```bash
+npm run test:report
+```
+
+Bütün testleri çalıştırır ve sonucu teslim edilebilir bir PDF'e yazar: **`reports/test-raporu.pdf`**.
+
+- **Nasıl çalışır:** Vitest sonuçları JSON olarak `reports/test-sonuclari.json`'a yazar (`--reporter=json`), `scripts/test-report.ts` bu dosyayı okuyup PDF'i üretir (pdfkit).
+- **Raporda ne var:** toplam geçen / kalan / atlanan sayısı; kategori özeti; her kategoride (People, Suggestions, Topics, Clips, …) `describe` başlıklarına göre gruplanmış testler ve her birinin GEÇTİ / KALDI / ATLANDI durumu.
+- **Kalan test olursa:** hata mesajı testin altında gösterilir (renk kodları temizlenir, Vitest/Node iç dosyalarının stack satırları atılır, en fazla 8 satır, dosya yolları proje köküne göre kısaltılır). Örnek: `AssertionError: expected 2 to be 3` + `at tests/...test.ts:6:19`. Hiç çalışamayan dosyanın hatası (ör. `HookTimeoutError`) da "Dosya çalışamadı" başlığıyla yazılır.
+- **Kalan test varken de** rapor üretilir; ama komut hata koduyla biter, böylece terminal ve CI durumu fark eder.
+- **Yazı tipi:** pdfkit'in hazır yazı tipleri ğ, ş, ı, İ gösteremediği için `assets/fonts/` altındaki Noto Sans gömülür (OFL lisansı, `assets/fonts/OFL.txt`). Yazı tipinde olmayan `→` karakteri PDF'te `->` olarak basılır.
+- **Yeni test dosyası eklenirse:** rapora otomatik girer. Okunur bir kategori adı için `scripts/test-report.ts` içindeki `CATEGORIES` listesine eklenmeli; eklenmezse dosya adıyla en sonda görünür.
+
 ---
 
 ## 1. Katmanlar ve araçlar
@@ -22,6 +37,7 @@ Bu belge üç soruyu cevaplıyor:
 | Hata işleyici          | 400 / 404 / 500 aynı `{ message }` biçiminde mi, iç bilgi sızıyor mu?                  | Vitest + ayrı test app'i               | `tests/integration/errors.test.ts`    |
 | Test yardımcıları      | Fabrikalar doğru veri üretiyor mu?                                                     | Vitest + Testcontainers                | `tests/integration/factories.test.ts` |
 | Veri aktarımı (import) | Bozuk kayıt atlanıp log'a yazılıyor mu, iki kez çalışınca veri çoğalıyor mu?           | Vitest + Testcontainers                | `tests/integration/import.test.ts`    |
+| PDF rapor üretici      | Sonuçlar doğru kategorilere ayrılıyor mu, PDF geçerli mi? Veritabanı gerekmez.         | Vitest                                 | `tests/test-report.test.ts`           |
 
 `app.inject`: Fastify'ın sunucuyu gerçekten port'ta açmadan istek göndermesini sağlar. HTTP katmanı (route, doğrulama, hata işleyici) yine çalışır; sadece ağ yoktur.
 
@@ -190,6 +206,25 @@ Bu kurallar endpoint testlerinde de dolaylı olarak denenir (2.2, 2.5).
 | `validateImportData`: ayırma | 1 geçerli + 1 bozuk (`editor` boş) kişi, 1 geçerli + 1 bozuk (`baslik` boş) klip | 1 kişi, 1 klip, hatalar `["editor", "baslik"]`; `import_logs` boş | Doğrulama veritabanına dokunmuyor |
 | `validateImportData`: birikmemeli | Önce bozuk veriyle, sonra geçerli veriyle çağrılır | 2. çağrıda hata listesi boş | Eskiden liste modül seviyesindeydi ve hatalar çağrılar arasında birikiyordu |
 | `validateImportData`: tarih | `yayinTarihi: "2026-09-24T10:00:00+03:00"` | `2026-09-24T07:00:00.000Z` | Saat dilimli tarih doğru UTC'ye çevriliyor |
+
+### 2.13 PDF rapor üretici (`test-report.test.ts`)
+
+Girdi, Vitest JSON çıktısının küçültülmüş bir örneği: 2 dosya (`clips.test.ts` önce, `people.test.ts` sonra); People'da 1 geçen, 1 kalan ("olmayan slug için 404 dönmeli"), 1 atlanan test.
+
+| Test | Girdi | Beklenen | Neden |
+| --- | --- | --- | --- |
+| `parseVitestJson`: geçerli çıktı | Örnek + fazladan alanlar (`numTotalTests`, `success`) | Kabul edilir, 2 dosya | Vitest'in yazdığı ama kullanmadığımız alanlar sorun çıkarmasın |
+| `parseVitestJson`: bozuk girdi | `{ sonuclar: [] }` | Hata: "Vitest JSON çıktısı beklenen biçimde değil" | Yarım/boş rapor hocaya gitmesin |
+| `toPdfText` | `"nev → Nevzat"`, `"ğüşıöç İ"` | `"nev -> Nevzat"`; Türkçe metin aynen kalır | Yazı tipinde olmayan ok PDF'te boş kutu (□) çıkıyordu |
+| `cleanFailureMessage`: renk kodları | `"\u001b[31mexpected\u001b[39m 200"` | `"expected 200"` | Terminal renk kodları PDF'te çöp karakter olur |
+| `cleanFailureMessage`: tam yol | `at /…/klip-dergi-api/tests/integration/people.test.ts:195:35` | `at tests/integration/people.test.ts:195:35` | Belgede bilgisayardaki kullanıcı adı görünmesin |
+| `cleanFailureMessage`: kısaltma | 20 satırlık mesaj, sınır 3 | İlk 3 satır + `…` | Uzun stack trace raporu boğmasın |
+| `groupResults`: kategori ve alt grup | Örnek | People kategorisi; alt gruplar `People API › GET /people` ve `People API › GET /people/:slug` | Testler dosyaya, sonra `describe` başlığına göre ayrılıyor |
+| `groupResults`: sıra | Örnek (Clips önce yazılmış) | `People`, sonra `Clips` | Sıra dosyadan değil sabit listeden geliyor |
+| `groupResults`: sayılar ve hata | Örnek | People: 1 / 3 geçti; kalan testte `error` var; atlanan testte `error` alanı **yok** | Özet doğru; hata yalnızca kalan testte |
+| `groupResults`: çalışamayan dosya | Clips dosyasına `HookTimeoutError` mesajı, test yok | Clips kategorisinde `fileError` "HookTimeoutError" içerir | Yoksa rapor bu dosyayı "0 / 0" diye masum gösterirdi |
+| `groupResults`: yeni dosya | Listede olmayan `yeni-ozellik.test.ts` | Raporda en sonda, adı dosya adı | Yeni test dosyası rapordan sessizce kaybolmasın |
+| `renderPdf` | Örnek → geçici klasöre PDF | Dosya `%PDF` ile başlar ve `NotoSans` yazı tipini içerir | Geçerli PDF; yazı tipi gömülmeseydi Türkçe karakterler bozuk çıkardı |
 
 ---
 
