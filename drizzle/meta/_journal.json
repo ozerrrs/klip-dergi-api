@@ -8,6 +8,20 @@
       "when": 1795636775498,
       "tag": "0000_skinny_umar",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796025503490,
+      "tag": "0001_fuzzy_namor",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796028694503,
+      "tag": "0002_stale_deadpool",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { readFileSync } from "node:fs";
-import { db } from "../src/db/index";
+import { db, pool } from "../src/db/index";
 import {
   people,
   photos,
@@ -8,55 +8,104 @@ import {
   episodes,
   clips,
   clipPeople,
+  importLogs,
 } from "../src/db/schema";
-import { and, eq, count } from "drizzle-orm";
+import { and, eq, count, inArray } from "drizzle-orm";
 
-// JSON dosyalarının tipleri
-interface PersonData {
-  slug: string;
-  name: string;
-  bio: string;
-  dek: string;
-  links?: string[];
-  clipNotes?: {
-    reel: string;
-    topic: string;
-    quote?: string;
-  }[];
-  updatedAt: string;
-  editor: string;
-  photo?: {
-    src: string;
-    width: number;
-    height: number;
-    focus?: string;
-    author: string;
-    license: string;
-    licenseUrl?: string;
-    sourceUrl: string;
-  };
-}
-
-interface ClipData {
-  reel: string;
-  url: string;
-  yayinTarihi: string;
-  baslik: string;
-  kaynak?: {
-    videoBasligi: string;
-    youtubeId: string;
-  };
-  kisiler: string[];
-}
-
+import {
+  personImportSchema,
+  clipImportSchema,
+  clipsFileSchema,
+  invalidRecordsSchema,
+  type InvalidRecord,
+} from "../src/schemas/import.schema";
 // JSON dosyalarını oku
-const peopleData = JSON.parse(
+const rawPeople: unknown = JSON.parse(
   readFileSync("src/data/people.json", "utf-8"),
-) as PersonData[];
+);
 
-const clipsData = JSON.parse(
+const rawClips: unknown = JSON.parse(
   readFileSync("src/data/ornek-api.json", "utf-8"),
-) as { klipler: ClipData[] };
+);
+const invalidRecords: InvalidRecord[] = [];
+// Hatalı kayıtları logla
+
+function logInvalidRecord(
+  fileName: string,
+  index: number,
+  record: unknown,
+  issues: { path: PropertyKey[]; message: string }[],
+) {
+  const data =
+    typeof record === "object" && record !== null
+      ? (record as Record<string, unknown>)
+      : {};
+
+  const identifier =
+    typeof data.name === "string"
+      ? data.name
+      : typeof data.reel === "string"
+        ? data.reel
+        : typeof data.slug === "string"
+          ? data.slug
+          : null;
+
+  for (const issue of issues) {
+    const log: InvalidRecord = {
+      fileName,
+      recordIndex: index + 1,
+      recordIdentifier: identifier,
+      fieldName: issue.path.map(String).join(".") || "record",
+      errorMessage: issue.message,
+    };
+
+    invalidRecords.push(log);
+
+    console.error(
+      `[GEÇERSİZ KAYIT] ${fileName} | Kayıt: ${index + 1} | Kimlik: ${identifier ?? "Bilinmiyor"} | Alan: ${log.fieldName} | Hata: ${log.errorMessage}`,
+    );
+  }
+}
+
+// PEOPLE kayıtlarını tek tek doğrula
+if (!Array.isArray(rawPeople)) {
+  throw new Error("people.json bir dizi olmalıdır.");
+}
+
+const peopleData = rawPeople.flatMap((record, index) => {
+  const result = personImportSchema.safeParse(record);
+
+  if (!result.success) {
+    logInvalidRecord("people.json", index, record, result.error.issues);
+    return [];
+  }
+
+  return [result.data];
+});
+
+// CLIPS dosyasının ana yapısını doğrula
+const clipsFileResult = clipsFileSchema.safeParse(rawClips);
+
+if (!clipsFileResult.success) {
+  throw new Error("ornek-api.json dosyasının yapısı geçersiz.");
+}
+
+// KLİP kayıtlarını tek tek doğrula
+const clipsData = clipsFileResult.data.klipler.flatMap((record, index) => {
+  const result = clipImportSchema.safeParse(record);
+
+  if (!result.success) {
+    logInvalidRecord("ornek-api.json", index, record, result.error.issues);
+    return [];
+  }
+
+  // Dosyadaki sırayı saklıyoruz: geçersizler atlandığı için dizideki sıra değişiyor,
+  // ama ilişki hatası log'a yazılırken "dosyada kaçıncı kayıt" bilgisi gerekiyor.
+  return [{ ...result.data, recordIndex: index + 1 }];
+});
+const validatedInvalidRecords = invalidRecordsSchema.parse(invalidRecords);
+
+console.log(`Toplam hatalı alan: ${validatedInvalidRecords.length}`);
 
 // URL'den sosyal medya platformunu belirle
 function getPlatform(url: string): string {
@@ -74,77 +123,79 @@ function getPlatform(url: string): string {
 export async function importData() {
   console.log("Veri aktarımı başlıyor...");
 
-  await db.transaction(async (tx) => {
-    const personIds = new Map<string, string>();
-    const clipIds = new Map<string, string>();
-    const episodeIds = new Map<string, string>();
+  // Loglar transaction'dan ÖNCE ve ayrı yazılıyor: aktarım yarıda çökse (rollback)
+  // bile hangi kayıtların neden atlandığı tabloda kalsın.
+  // Boş diziyle insert Drizzle'da hata verdiği için önce uzunluğa bakıyoruz.
+  if (validatedInvalidRecords.length > 0) {
+    await db.insert(importLogs).values(validatedInvalidRecords);
+    console.log(
+      `${validatedInvalidRecords.length} hatalı alan import_logs tablosuna yazıldı.`,
+    );
+  }
 
-    // 1. KİŞİLER
-    for (const person of peopleData) {
-      const [savedPerson] = await tx
-        .insert(people)
-        .values({
-          slug: person.slug,
-          name: person.name,
-          bio: person.bio,
-          dek: person.dek,
-          updatedAt: person.updatedAt,
-          editor: person.editor,
-        })
-        .onConflictDoUpdate({
-          target: people.slug,
-          set: {
+  // Aktarım sırasında bulunan ilişki hataları (ör. klipteki kişi aktarılamamış).
+  const relationErrors: InvalidRecord[] = [];
+
+  try {
+    await db.transaction(async (tx) => {
+      const personIds = new Map<string, string>();
+      const clipIds = new Map<string, string>();
+      const episodeIds = new Map<string, string>();
+
+      // 1. KİŞİLER
+      for (const person of peopleData) {
+        const [savedPerson] = await tx
+          .insert(people)
+          .values({
+            slug: person.slug,
             name: person.name,
             bio: person.bio,
             dek: person.dek,
             updatedAt: person.updatedAt,
             editor: person.editor,
-          },
-        })
-        .returning({ id: people.id });
-
-      personIds.set(person.name, savedPerson.id);
-
-      // 2. SOSYAL MEDYA BAĞLANTILARI
-      for (const link of person.links ?? []) {
-        const existingLink = await tx
-          .select({ id: socialLinks.id })
-          .from(socialLinks)
-          .where(
-            and(
-              eq(socialLinks.personId, savedPerson.id),
-              eq(socialLinks.url, link),
-            ),
-          )
-          .limit(1);
-
-        if (existingLink.length === 0) {
-          await tx.insert(socialLinks).values({
-            personId: savedPerson.id,
-            platform: getPlatform(link),
-            url: link,
-          });
-        }
-      }
-
-      // 3. FOTOĞRAFLAR
-      if (person.photo) {
-        await tx
-          .insert(photos)
-          .values({
-            personId: savedPerson.id,
-            src: person.photo.src,
-            width: person.photo.width,
-            height: person.photo.height,
-            focus: person.photo.focus ?? null,
-            author: person.photo.author,
-            license: person.photo.license,
-            licenseUrl: person.photo.licenseUrl ?? null,
-            sourceUrl: person.photo.sourceUrl,
           })
           .onConflictDoUpdate({
-            target: photos.personId,
+            target: people.slug,
             set: {
+              name: person.name,
+              bio: person.bio,
+              dek: person.dek,
+              updatedAt: person.updatedAt,
+              editor: person.editor,
+            },
+          })
+          .returning({ id: people.id });
+
+        personIds.set(person.name, savedPerson.id);
+
+        // 2. SOSYAL MEDYA BAĞLANTILARI
+        for (const link of person.links ?? []) {
+          const existingLink = await tx
+            .select({ id: socialLinks.id })
+            .from(socialLinks)
+            .where(
+              and(
+                eq(socialLinks.personId, savedPerson.id),
+                eq(socialLinks.url, link),
+              ),
+            )
+            .limit(1);
+
+          if (existingLink.length === 0) {
+            await tx.insert(socialLinks).values({
+              personId: savedPerson.id,
+              platform: getPlatform(link),
+              url: link,
+            });
+          }
+        }
+
+        // 3. FOTOĞRAFLAR
+        if (person.photo) {
+          await tx
+            .insert(photos)
+            .values({
+              personId: savedPerson.id,
               src: person.photo.src,
               width: person.photo.width,
               height: person.photo.height,
@@ -153,103 +204,149 @@ export async function importData() {
               license: person.photo.license,
               licenseUrl: person.photo.licenseUrl ?? null,
               sourceUrl: person.photo.sourceUrl,
-            },
-          });
+            })
+            .onConflictDoUpdate({
+              target: photos.personId,
+              set: {
+                src: person.photo.src,
+                width: person.photo.width,
+                height: person.photo.height,
+                focus: person.photo.focus ?? null,
+                author: person.photo.author,
+                license: person.photo.license,
+                licenseUrl: person.photo.licenseUrl ?? null,
+                sourceUrl: person.photo.sourceUrl,
+              },
+            });
+        }
       }
-    }
 
-    console.log(`${personIds.size} kişi aktarıldı.`);
+      console.log(`${personIds.size} kişi aktarıldı.`);
 
-    // 4. YOUTUBE KAYNAKLARI (EPISODES)
-    for (const clip of clipsData.klipler) {
-      if (!clip.kaynak) continue;
+      // 4. YOUTUBE KAYNAKLARI (EPISODES)
+      for (const clip of clipsData) {
+        if (!clip.kaynak) continue;
 
-      const youtubeId = clip.kaynak.youtubeId;
-      const episodeUrl = `https://www.youtube.com/watch?v=${youtubeId}`;
+        const youtubeId = clip.kaynak.youtubeId;
+        const episodeUrl = `https://www.youtube.com/watch?v=${youtubeId}`;
 
-      if (!episodeIds.has(youtubeId)) {
-        const [savedEpisode] = await tx
-          .insert(episodes)
-          .values({
-            title: clip.kaynak.videoBasligi,
-            youtubeId,
-            url: episodeUrl,
-          })
-          .onConflictDoUpdate({
-            target: episodes.youtubeId,
-            set: {
+        if (!episodeIds.has(youtubeId)) {
+          const [savedEpisode] = await tx
+            .insert(episodes)
+            .values({
               title: clip.kaynak.videoBasligi,
+              youtubeId,
               url: episodeUrl,
-            },
-          })
-          .returning({ id: episodes.id });
+            })
+            .onConflictDoUpdate({
+              target: episodes.youtubeId,
+              set: {
+                title: clip.kaynak.videoBasligi,
+                url: episodeUrl,
+              },
+            })
+            .returning({ id: episodes.id });
 
-        episodeIds.set(youtubeId, savedEpisode.id);
+          episodeIds.set(youtubeId, savedEpisode.id);
+        }
       }
-    }
 
-    console.log(`${episodeIds.size} YouTube kaynağı aktarıldı.`);
+      console.log(`${episodeIds.size} YouTube kaynağı aktarıldı.`);
 
-    // 5. KLİPLER
-    for (const clip of clipsData.klipler) {
-      const episodeId = clip.kaynak
-        ? (episodeIds.get(clip.kaynak.youtubeId) ?? null)
-        : null;
+      // 5. KLİPLER
+      for (const clip of clipsData) {
+        const episodeId = clip.kaynak
+          ? (episodeIds.get(clip.kaynak.youtubeId) ?? null)
+          : null;
 
-      const [savedClip] = await tx
-        .insert(clips)
-        .values({
-          reel: clip.reel,
-          url: clip.url,
-          platform: "instagram",
-          title: clip.baslik,
-          publishedAt: clip.yayinTarihi,
-          cover: `/kapaklar/${clip.reel}.jpg`,
-          episodeId,
-        })
-        .onConflictDoUpdate({
-          target: clips.reel,
-          set: {
+        const [savedClip] = await tx
+          .insert(clips)
+          .values({
+            reel: clip.reel,
             url: clip.url,
             platform: "instagram",
             title: clip.baslik,
             publishedAt: clip.yayinTarihi,
             cover: `/kapaklar/${clip.reel}.jpg`,
             episodeId,
-          },
-        })
-        .returning({ id: clips.id });
+          })
+          .onConflictDoUpdate({
+            target: clips.reel,
+            set: {
+              url: clip.url,
+              platform: "instagram",
+              title: clip.baslik,
+              publishedAt: clip.yayinTarihi,
+              cover: `/kapaklar/${clip.reel}.jpg`,
+              episodeId,
+            },
+          })
+          .returning({ id: clips.id });
 
-      clipIds.set(clip.reel, savedClip.id);
+        clipIds.set(clip.reel, savedClip.id);
 
-      // 6. KİŞİ - KLİP İLİŞKİLERİ
-      // Önce bu klibin eski ilişkilerini temizle.
-      await tx.delete(clipPeople).where(eq(clipPeople.clipId, savedClip.id));
-
-      for (const personName of clip.kisiler) {
-        const personId = personIds.get(personName);
-
-        if (!personId) {
-          throw new Error(
-            `Kişi bulunamadı: ${personName} (Klip: ${clip.reel})`,
-          );
+        // 6. KİŞİ - KLİP İLİŞKİLERİ
+        // Önce bu klibin eski ilişkilerini temizle; ama SADECE bu import'ta geçerli olan
+        // kişilerinkini. Kaydı geçersiz olup atlanan kişinin eski bağlantısı silinmesin,
+        // "atlamak" o kişiye hiç dokunmamak demek (veri düzeltilince sonraki import günceller).
+        const validPersonIds = [...personIds.values()];
+        if (validPersonIds.length > 0) {
+          await tx
+            .delete(clipPeople)
+            .where(
+              and(
+                eq(clipPeople.clipId, savedClip.id),
+                inArray(clipPeople.personId, validPersonIds),
+              ),
+            );
         }
 
-        const note = peopleData
-          .find((person) => person.name === personName)
-          ?.clipNotes?.find((item) => item.reel === clip.reel);
+        for (const personName of clip.kisiler) {
+          const personId = personIds.get(personName);
 
-        await tx.insert(clipPeople).values({
-          clipId: savedClip.id,
-          personId,
-          topic: note?.topic ?? "klip",
-          quote: note?.quote ?? null,
-        });
+          // Kişi kaydı geçersiz olduğu için aktarılmadıysa bütün aktarımı durdurmak yerine
+          // sadece bu bağlantıyı atlıyoruz; klip ve diğer kişiler yine aktarılıyor.
+          if (!personId) {
+            relationErrors.push({
+              fileName: "ornek-api.json",
+              recordIndex: clip.recordIndex,
+              recordIdentifier: clip.reel,
+              fieldName: "kisiler",
+              errorMessage: `Kişi bulunamadı: ${personName}. Klip-kişi bağlantısı güncellenmedi, varsa eskisi korundu.`,
+            });
+            console.error(
+              `[ATLANAN BAĞLANTI] Klip: ${clip.reel} | Kişi bulunamadı: ${personName}`,
+            );
+            continue;
+          }
+
+          const note = peopleData
+            .find((person) => person.name === personName)
+            ?.clipNotes?.find((item) => item.reel === clip.reel);
+
+          await tx.insert(clipPeople).values({
+            clipId: savedClip.id,
+            personId,
+            topic: note?.topic ?? "klip",
+            quote: note?.quote ?? null,
+          });
+        }
       }
-    }
 
-    console.log(`${clipIds.size} klip aktarıldı.`);
-  });
+      console.log(`${clipIds.size} klip aktarıldı.`);
+    });
+  } finally {
+    // finally: transaction başarılı da olsa çökse de (rollback) bu loglar kalsın.
+    // db ile (tx değil) yazıyoruz ki rollback'ten etkilenmesin.
+    if (relationErrors.length > 0) {
+      await db
+        .insert(importLogs)
+        .values(invalidRecordsSchema.parse(relationErrors));
+      console.log(
+        `${relationErrors.length} atlanan bağlantı import_logs tablosuna yazıldı.`,
+      );
+    }
+  }
 
   // 7. TABLO KAYIT SAYILARI
   const tables = [
@@ -270,4 +367,19 @@ export async function importData() {
   }
 
   console.log("\nVeri aktarımı başarıyla tamamlandı!");
+}
+
+// Sadece "npx tsx scripts/import-data.ts" ile doğrudan çalıştırılınca aktarım yapılsın.
+// seed.ts / test-idempotency.ts bu dosyayı import ettiğinde require.main o dosyalar olur,
+// böylece importData() fazladan bir kez daha çalışmaz.
+if (require.main === module) {
+  importData()
+    .catch((error) => {
+      console.error("Veri aktarımı başarısız:", error);
+      process.exitCode = 1;
+    })
+    .finally(async () => {
+      // Bağlantı havuzu kapanmazsa Node açık bağlantıları bekler ve script bitmez.
+      await pool.end();
+    });
 }

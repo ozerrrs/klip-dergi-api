@@ -7,6 +7,7 @@ import {
   integer,
   date,
   primaryKey,
+  timestamp,
 } from "drizzle-orm/pg-core";
 
 // Klip platformları
@@ -25,7 +26,10 @@ export const people = pgTable("people", {
   bio: text("bio").notNull(),
   dek: text("dek").notNull(),
 
-  updatedAt: date("updated_at").notNull(),
+  updatedAt: timestamp("updated_at", {
+    withTimezone: true,
+    mode: "date",
+  }).notNull(),
   editor: varchar("editor", { length: 255 }).notNull(),
 });
 
@@ -101,7 +105,10 @@ export const clips = pgTable("clips", {
 
   title: text("title").notNull(),
 
-  publishedAt: date("published_at").notNull(),
+  publishedAt: timestamp("published_at", {
+    withTimezone: true,
+    mode: "date",
+  }).notNull(),
 
   cover: text("cover").notNull(),
 
@@ -135,3 +142,27 @@ export const clipPeople = pgTable(
     }),
   ],
 );
+
+// 8. IMPORT_LOGS — Veri aktarım hataları
+export const importLogs = pgTable("import_logs", {
+  id: uuid("id").defaultRandom().primaryKey(),
+
+  fileName: varchar("file_name", { length: 255 }).notNull(),
+
+  recordIndex: integer("record_index").notNull(),
+
+  recordIdentifier: varchar("record_identifier", {
+    length: 255,
+  }),
+
+  fieldName: varchar("field_name", { length: 255 }).notNull(),
+
+  errorMessage: text("error_message").notNull(),
+
+  createdAt: timestamp("created_at", {
+    withTimezone: true,
+    mode: "date",
+  })
+    .defaultNow()
+    .notNull(),
+});
