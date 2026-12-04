@@ -6,6 +6,7 @@ import {
   createPodcast,
   createEpisode,
   linkClip,
+  createClipMetrics,
 } from "../helpers/factories";
 
 // Fabrikalar bozuk veri üretirse onları kullanan bütün testler yanıltıcı olur;
@@ -62,5 +63,15 @@ describe("Test fabrikaları", () => {
     // DB'de nullable; API bunu yanıtta "alan yok" olarak çevirir (people.test.ts)
     expect(withoutQuote.quote).toBeNull();
     expect(withoutQuote.topic).toBe("girişimcilik");
+  });
+
+  it("createClipMetrics: klibe bağlı metrik eklemeli, verilmeyen sayılar 0 olmalı", async () => {
+    const clip = await createClip(testDb);
+
+    const metrics = await createClipMetrics(testDb, clip, { views: 1500 });
+
+    expect(metrics.clipId).toBe(clip.id);
+    expect(metrics.views).toBe(1500);
+    expect(metrics.likes).toBe(0);
   });
 });
