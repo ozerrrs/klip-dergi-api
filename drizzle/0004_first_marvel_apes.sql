@@ -1,0 +1,1 @@
+ALTER TABLE "podcasts" ALTER COLUMN "host" DROP NOT NULL;

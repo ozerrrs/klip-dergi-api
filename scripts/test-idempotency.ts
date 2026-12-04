@@ -5,6 +5,7 @@ import {
   people,
   photos,
   socialLinks,
+  podcasts,
   episodes,
   clips,
   clipPeople,
@@ -14,12 +15,13 @@ import { importData, readDataFiles } from "./import-data";
 
 // Sayım için kendi bağlantısı gerekiyor; importData'ya da aynı db veriliyor
 const { db, pool } = createDb(process.env.DATABASE_URL!);
-const { rawPeople, rawClips } = readDataFiles();
+const { rawPeople, rawClips, rawChannels } = readDataFiles();
 
 const tables = [
   ["people", people],
   ["photos", photos],
   ["social_links", socialLinks],
+  ["podcasts", podcasts],
   ["episodes", episodes],
   ["clips", clips],
   ["clip_people", clipPeople],
@@ -40,11 +42,11 @@ async function getCounts(): Promise<Record<string, number>> {
 async function runTest() {
   try {
     console.log("İlk import çalıştırılıyor...");
-    await importData(db, rawPeople, rawClips);
+    await importData(db, rawPeople, rawClips, rawChannels);
     const firstRun = await getCounts();
 
     console.log("\nİkinci import çalıştırılıyor...");
-    await importData(db, rawPeople, rawClips);
+    await importData(db, rawPeople, rawClips, rawChannels);
     const secondRun = await getCounts();
 
     const lines: string[] = [];

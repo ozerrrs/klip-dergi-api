@@ -123,3 +123,48 @@ Bu dosyalar sitenin `public/` klasöründe (`public/fotograflar/`: 5 fotoğraf, 
 Herhangi bir yanlış yokken 79 kişi vardı. Ancak Nevzat ın slug ını sildikten sonra sildikten sonra tabii atlanan tipler de olduğu için 77 kişi kaldı. Şimdi bu durumun böyle gerçekleşmesi idempotency testi için normal mi, yanlış mı? Yoksa doğru veri kalıp 79 mu olmalı yine? (Ben 79 şeklinde yaptım )
 
 "kaynak": { "videoBasligi": "How to Build the Future", "youtubeId": "tnBQmEqBCY0" } }ekledim silinmesi gerekirse silerim
+
+### Podcast tablosundaki `host` ve `platforms` silinsin mi?
+
+`podcasts` tablosu `types.ts`'deki `Podcast` tipinden geldi: `slug, name, host, url, platforms[]`. Ama:
+
+- Hiçbir veri kaynağında (`kanallar.json`, `people.json`, klip beslemesi) `host` ve `platforms` bilgisi yok. `kanallar.json` sadece kanal adı ve adresi veriyor.
+- Frontend `Podcast` tipini hiçbir yerde kullanmıyor; sadece klibin `source.channel` ve `source.channelUrl` alanlarını gösteriyor.
+
+> **Şimdilik:** `host` nullable yapıldı (hep `null`), `platforms` boş liste `[]` kalıyor.
+
+- **A)** İkisi de silinsin (veride olmayan alan tabloda da olmasın; gerekirse ileride migration ile eklenir)
+- **B)** Kalsın, ileride podcast sayfası olursa doldurulur
+
+### Podcast `slug` veride yok, addan üretiliyor; doğru mu?
+
+`kanallar.json`'da slug alanı yok, sadece `ad` ve `adres` var. Seed, slug'ı kanal adından üretiyor (`src/lib/slug.ts`):
+
+```text
+"Kolay Değil"                 → kolay-degil
+"Fatih Güner'le Açık Oturum"  → fatih-guner-le-acik-oturum
+```
+
+Slug şu an tabloda tekil anahtar: aynı kanalın birden çok videosu tek podcast kaydında birleşiyor. Frontend podcast slug'ını hiçbir yerde kullanmıyor (`Source.podcastSlug` hiç doldurulmuyor).
+
+Risk: kanal adı değişirse (ör. "Kolay Değil" → "Kolay Değil Podcast") slug da değişir ve aynı kanal için ikinci bir podcast kaydı oluşur.
+
+> **Şimdilik:** Slug addan üretiliyor ve zorunlu (NOT NULL, tekil).
+
+- **A)** Addan üretilmeye devam etsin (okunaklı adres, ör. `/podcasts/kolay-degil`)
+- **B)** Slug silinsin, tekil anahtar kanal adresi (`url`) olsun (ad değişse de aynı kanal tek kayıt kalır)
+- **C)** Slug, YouTube kullanıcı adından üretilsin (`@ycombinator` → `ycombinator`; ad değişse de sabit kalır)
+
+### Beslemedeki `olusturuldu` ve `hesaplar` kullanılsın mı?
+
+Senkron sadece `klipler`'i okuyor; bu iki alan sessizce atılıyor.
+
+- **A)** Kullanılsın: `hesaplar` toplamı (531) gelen klip sayısıyla tutmazsa senkron dursun
+- **B)** Görmezden gelinsin (şu anki durum)
+
+### Beslemede iki reel aynı URL ile gelirse ne olsun?
+
+`clips.url` tekil. Böyle bir durumda bütün senkron geri alınıyor (eski veri korunur) ve metrikler sorun düzelene kadar güncellenmiyor. URL reel kodunu içerdiği için pratikte beklenmiyor; örnek beslemede tekrar eden URL yok.
+
+- **A)** Sadece o reel atlansın, diğerleri yazılsın (kayıt başına savepoint)
+- **B)** Böyle kalsın (şu anki durum)

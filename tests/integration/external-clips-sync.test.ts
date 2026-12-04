@@ -249,6 +249,70 @@ describe("External clips sync", () => {
         true,
       );
     });
+
+    const badRecord = { reel: "INVALID_REEL", url: "geçersiz-url" };
+
+    it("aynı bozuk kayıt tekrar gelince log'a ikinci kez yazılmamalı", async () => {
+      const feed = { klipler: [fakeResponse.klipler[0], badRecord] };
+
+      const first = await runSync(createFakeFetch(feed));
+      const second = await runSync(createFakeFetch(feed));
+
+      expect(first.newLogs).toBe(1);
+      // Kayıt hâlâ atlanıyor, ama log satırı tekrar yazılmıyor
+      expect(second.skipped).toBe(1);
+      expect(second.newLogs).toBe(0);
+      expect(await testDb.select().from(importLogs)).toHaveLength(1);
+    });
+
+    it("aynı kaydın hatası değişirse yeni bir log satırı yazmalı", async () => {
+      await runSync(createFakeFetch({ klipler: [badRecord] }));
+      // Bu kez url düzeldi ama başlık eksik: farklı hata
+      const changed = makeClip("INVALID_REEL", { baslik: "" });
+      const second = await runSync(createFakeFetch({ klipler: [changed] }));
+
+      expect(second.newLogs).toBe(1);
+      expect(await testDb.select().from(importLogs)).toHaveLength(2);
+    });
+
+    it("aynı cevapta iki kez gelen bozuk kayıt bir kez yazılmalı", async () => {
+      const result = await runSync(
+        createFakeFetch({ klipler: [badRecord, badRecord] }),
+      );
+
+      expect(result.skipped).toBe(2);
+      expect(result.newLogs).toBe(1);
+    });
+
+    it("reel kodu olmayan bozuk kayıt da tekrar yazılmamalı", async () => {
+      const noReel = { url: "geçersiz-url" };
+
+      await runSync(createFakeFetch({ klipler: [noReel] }));
+      await runSync(createFakeFetch({ klipler: [noReel] }));
+
+      const logs = await testDb.select().from(importLogs);
+      expect(logs).toHaveLength(1);
+      expect(logs[0].recordIdentifier).toBeNull();
+    });
+
+    it("senkron çökse bile bozuk kayıt logu kalmalı", async () => {
+      // OTHER_REEL, TEST_REEL_001 ile aynı URL'yi taşıyor → transaction geri alınır
+      const feed = {
+        klipler: [
+          makeClip("TEST_REEL_001"),
+          makeClip("OTHER_REEL", {
+            url: "https://www.instagram.com/reel/TEST_REEL_001/",
+          }),
+          badRecord,
+        ],
+      };
+
+      await expect(runSync(createFakeFetch(feed))).rejects.toThrow();
+
+      expect((await countRows()).clips).toBe(0);
+      const logs = await testDb.select().from(importLogs);
+      expect(logs.map((log) => log.recordIdentifier)).toEqual(["INVALID_REEL"]);
+    });
   });
 
   describe("sunucu hatası: var olan veriye dokunmamalı", () => {
