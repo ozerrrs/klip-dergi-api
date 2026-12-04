@@ -8,22 +8,13 @@ import {
 } from "../db/schema";
 import { eq } from "drizzle-orm";
 import { rankClips } from "../lib/clip-sorting";
+import type { ApiKlip } from "../lib/klip-semasi";
 
 type Database = ReturnType<typeof createDb>["db"];
 
-// Yanıttaki tek klip: Şeyma'nın örnek cevabıyla (ornek-api.json) aynı Türkçe alanlar.
-// Sözleşmede olmayan sayfa ve izlenme bilgisi burada YOK: sadece sıralamada kullanılıyor.
-type ClipResponse = {
-  reel: string;
-  url: string;
-  yayinTarihi: string;
-  baslik: string;
-  kaynak?: {
-    videoBasligi: string;
-    youtubeId: string;
-  };
-  kisiler: string[];
-};
+// Yanıttaki tek klip: sitenin Zod şemasından (KlipSemasi) çıkarılan tip, elle tekrar
+// yazılmıyor. Sözleşmede olmayan sayfa ve izlenme burada YOK: sadece sıralamada kullanılıyor.
+type ClipResponse = ApiKlip;
 
 export async function getAllClips(db: Database) {
   const rows = await db

@@ -1,5 +1,7 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { app, testDb } from "./setup";
+import { buildApp } from "../../src/app";
+import { createDb } from "../../src/db";
 
 import { validateOpenApi } from "../helpers/openapi-contract";
 import { isValidSiteClipFeed } from "../helpers/clip-contract-zod";
@@ -166,6 +168,38 @@ describe("GET /clips", () => {
     expect(response.json().klipler[0].kaynak).toEqual({
       videoBasligi: "Test Podcast Bölümü",
       youtubeId: "abc12345678",
+    });
+  });
+
+  describe("veritabanına ulaşılamazsa (500)", () => {
+    // Ayrı bir app: ortak app'in bağlantısı bozulmasın. Port 1'de PostgreSQL yok,
+    // sorgu gerçek bir bağlantı hatası (ECONNREFUSED) alır; mock kullanılmıyor.
+    let brokenDb: ReturnType<typeof createDb>;
+    let brokenApp: ReturnType<typeof buildApp>;
+
+    beforeAll(async () => {
+      brokenDb = createDb("postgres://kullanici:sifre@127.0.0.1:1/yok");
+      brokenApp = buildApp(brokenDb.db);
+      await brokenApp.ready();
+    });
+
+    afterAll(async () => {
+      await brokenApp.close();
+      await brokenDb.pool.end();
+    });
+
+    it("500 ve genel hata mesajı dönmeli, bağlantı ayrıntısı sızmamalı", async () => {
+      const response = await brokenApp.inject({ method: "GET", url: "/clips" });
+
+      expect(response.statusCode).toBe(500);
+      expect(response.json()).toEqual({ message: "Sunucu hatası oluştu." });
+      expect(validateOpenApi("errorResponse", response.json()).errors).toEqual(
+        [],
+      );
+      // Bağlantı adresi, şifre veya hata kodu istemciye gitmemeli
+      expect(response.body).not.toContain("127.0.0.1");
+      expect(response.body).not.toContain("sifre");
+      expect(response.body).not.toContain("ECONNREFUSED");
     });
   });
 
