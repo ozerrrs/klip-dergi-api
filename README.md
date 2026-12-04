@@ -1,3 +1,5 @@
+[![CI](https://github.com/ozerrrs/klip-dergi-api/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ozerrrs/klip-dergi-api/actions/workflows/ci.yml)
+
 ## Database Migrations
 
 A migration records database schema changes and applies them consistently across environments.

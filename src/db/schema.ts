@@ -5,7 +5,6 @@ import {
   varchar,
   text,
   integer,
-  date,
   primaryKey,
   timestamp,
 } from "drizzle-orm/pg-core";
