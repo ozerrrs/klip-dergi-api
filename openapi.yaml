@@ -189,6 +189,16 @@ paths:
         KLIP_API_URL in a single request without parameters, and checks each record
         with the Zod schema in klip-semasi.ts.
         Field names must stay Turkish; changing them breaks the site.
+
+        Only clips assigned to at least one person are returned; a clip with
+        several people appears once, with all names in kisiler.
+
+        Order: clips are first sorted by view count (highest first; clips without
+        metrics count as 0; equal views → newer yayinTarihi first). Then pages are
+        diversified: each next clip is the most-viewed one whose Instagram page
+        differs from the previous clip's page. If no such clip is left, the
+        most-viewed remaining clip follows. Page and view count are used only
+        for ordering and are not part of the response.
       responses:
         "200":
           description: List of clips.

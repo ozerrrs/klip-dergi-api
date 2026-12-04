@@ -1,5 +1,7 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { app, testDb } from "./setup";
+import { buildApp } from "../../src/app";
+import { createDb } from "../../src/db";
 
 import { validateOpenApi } from "../helpers/openapi-contract";
 import { isValidSiteClipFeed } from "../helpers/clip-contract-zod";
@@ -9,7 +11,35 @@ import {
   createPodcast,
   createEpisode,
   linkClip,
+  createClipMetrics,
 } from "../helpers/factories";
+
+// Sıralama testleri için: kişiye bağlı, sayfası ve izlenmesi belli bir klip.
+// views verilmezse metrik kaydı hiç oluşturulmaz (metriği olmayan klip durumu).
+async function createRankedClip(
+  person: { id: string },
+  reel: string,
+  page: string | null,
+  views?: number,
+  publishedAt = "2026-11-01T00:00:00Z",
+) {
+  const clip = await createClip(testDb, {
+    reel,
+    page,
+    publishedAt: new Date(publishedAt),
+  });
+  await linkClip(testDb, { person, clip, topic: "girişimcilik" });
+  if (views !== undefined) {
+    await createClipMetrics(testDb, clip, { views });
+  }
+  return clip;
+}
+
+async function getClipReels(): Promise<string[]> {
+  const response = await app.inject({ method: "GET", url: "/clips" });
+  expect(response.statusCode).toBe(200);
+  return response.json().klipler.map((clip: { reel: string }) => clip.reel);
+}
 
 // Şema testleri boş listeyle anlamsız: { klipler: [] } her şemadan geçer.
 // Bu yüzden people.json'a benzeyen gerçekçi veri ekliyoruz:
@@ -138,6 +168,126 @@ describe("GET /clips", () => {
     expect(response.json().klipler[0].kaynak).toEqual({
       videoBasligi: "Test Podcast Bölümü",
       youtubeId: "abc12345678",
+    });
+  });
+
+  describe("veritabanına ulaşılamazsa (500)", () => {
+    // Ayrı bir app: ortak app'in bağlantısı bozulmasın. Port 1'de PostgreSQL yok,
+    // sorgu gerçek bir bağlantı hatası (ECONNREFUSED) alır; mock kullanılmıyor.
+    let brokenDb: ReturnType<typeof createDb>;
+    let brokenApp: ReturnType<typeof buildApp>;
+
+    beforeAll(async () => {
+      brokenDb = createDb("postgres://kullanici:sifre@127.0.0.1:1/yok");
+      brokenApp = buildApp(brokenDb.db);
+      await brokenApp.ready();
+    });
+
+    afterAll(async () => {
+      await brokenApp.close();
+      await brokenDb.pool.end();
+    });
+
+    it("500 ve genel hata mesajı dönmeli, bağlantı ayrıntısı sızmamalı", async () => {
+      const response = await brokenApp.inject({ method: "GET", url: "/clips" });
+
+      expect(response.statusCode).toBe(500);
+      expect(response.json()).toEqual({ message: "Sunucu hatası oluştu." });
+      expect(validateOpenApi("errorResponse", response.json()).errors).toEqual(
+        [],
+      );
+      // Bağlantı adresi, şifre veya hata kodu istemciye gitmemeli
+      expect(response.body).not.toContain("127.0.0.1");
+      expect(response.body).not.toContain("sifre");
+      expect(response.body).not.toContain("ECONNREFUSED");
+    });
+  });
+
+  describe("kişi filtresi", () => {
+    it("kişisi atanmamış klip yanıtta olmamalı", async () => {
+      const person = await createPerson(testDb);
+      await createRankedClip(person, "KISILI", "x", 100);
+      // Senkronla gelen, kimseye bağlanmamış klip
+      await createClip(testDb, { reel: "KISISIZ" });
+
+      expect(await getClipReels()).toEqual(["KISILI"]);
+    });
+
+    it("hiçbir klibin kişisi yoksa boş liste dönmeli", async () => {
+      await createClip(testDb);
+
+      expect(await getClipReels()).toEqual([]);
+    });
+  });
+
+  describe("sıralama (izlenme + sayfa çeşitlendirme)", () => {
+    it("onaylanan örnek tabloyu üretmeli", async () => {
+      const person = await createPerson(testDb);
+      // Veritabanına karışık sırada ekleniyor: sıra SQL'den değil algoritmadan gelmeli
+      await createRankedClip(person, "A4", "liderlerburaya", 9000, "2026-12-01T00:00:00Z");
+      await createRankedClip(person, "C1", "girisimcivizyonu", 10000);
+      await createRankedClip(person, "A2", "liderlerburaya", 14000);
+      await createRankedClip(person, "B2", "viralgirisimci", 9000, "2026-12-03T00:00:00Z");
+      await createRankedClip(person, "A1", "liderlerburaya", 15000);
+      await createRankedClip(person, "B1", "viralgirisimci", 11000);
+      await createRankedClip(person, "A3", "liderlerburaya", 12000);
+
+      expect(await getClipReels()).toEqual([
+        "A1", "B1", "A2", "C1", "A3", "B2", "A4",
+      ]);
+    });
+
+    it("metriği olmayan klip kaybolmamalı ve izlenmesi 0 sayılmalı", async () => {
+      const person = await createPerson(testDb);
+      await createRankedClip(person, "METRIKSIZ", "viralgirisimci");
+      await createRankedClip(person, "A", "liderlerburaya", 15000);
+      await createRankedClip(person, "C", "girisimcivizyonu", 9000);
+
+      expect(await getClipReels()).toEqual(["A", "C", "METRIKSIZ"]);
+    });
+
+    it("hiçbir klibin metriği yoksa yeni yayınlanan önce gelmeli", async () => {
+      const person = await createPerson(testDb);
+      await createRankedClip(person, "ESKI", "x", undefined, "2026-10-01T00:00:00Z");
+      await createRankedClip(person, "YENI", "y", undefined, "2026-11-01T00:00:00Z");
+
+      expect(await getClipReels()).toEqual(["YENI", "ESKI"]);
+    });
+
+    it("birden çok kişisi olan klip bir kez dönmeli, izlenmesi katlanmamalı", async () => {
+      const person1 = await createPerson(testDb, { name: "Birinci Kişi" });
+      const person2 = await createPerson(testDb, { name: "İkinci Kişi" });
+
+      // İki kişili klip: 100 izlenme. JOIN yüzünden iki satır gelir; izlenme
+      // yanlışlıkla toplansaydı 200 olur ve 150'lik klibin önüne geçerdi.
+      const shared = await createRankedClip(person1, "IKI_KISILI", "x", 100);
+      await linkClip(testDb, { person: person2, clip: shared, topic: "ekip" });
+      await createRankedClip(person1, "TEK_KISILI", "y", 150);
+
+      const response = await app.inject({ method: "GET", url: "/clips" });
+      const klipler = response.json().klipler;
+
+      expect(klipler.map((clip: { reel: string }) => clip.reel)).toEqual([
+        "TEK_KISILI",
+        "IKI_KISILI",
+      ]);
+      expect(klipler[1].kisiler).toEqual(["Birinci Kişi", "İkinci Kişi"]);
+    });
+
+    it("sayfa ve izlenme bilgisi yanıta eklenmemeli (sözleşme aynı kalmalı)", async () => {
+      const person = await createPerson(testDb);
+      await createRankedClip(person, "A", "liderlerburaya", 15000);
+
+      const response = await app.inject({ method: "GET", url: "/clips" });
+
+      // Sadece sözleşmedeki alanlar (kaynak bu klipte yok, opsiyonel)
+      expect(Object.keys(response.json().klipler[0]).sort()).toEqual([
+        "baslik",
+        "kisiler",
+        "reel",
+        "url",
+        "yayinTarihi",
+      ]);
     });
   });
 

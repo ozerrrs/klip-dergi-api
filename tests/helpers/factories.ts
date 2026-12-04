@@ -2,6 +2,7 @@ import {
   people,
   clips,
   clipPeople,
+  clipMetrics,
   podcasts,
   episodes,
 } from "../../src/db/schema";
@@ -107,6 +108,25 @@ export async function createEpisode(
     .returning();
 
   return episode;
+}
+
+// Klibin izlenme metrikleri. /clips sıralaması için sadece views önemli; diğerleri 0.
+export async function createClipMetrics(
+  db: Database,
+  clip: { id: string },
+  overrides: Partial<typeof clipMetrics.$inferInsert> = {},
+) {
+  const [metrics] = await db
+    .insert(clipMetrics)
+    .values({
+      clipId: clip.id,
+      views: 0,
+      updatedAt: new Date("2026-01-01T12:00:00Z"),
+      ...overrides,
+    })
+    .returning();
+
+  return metrics;
 }
 
 export async function linkClip(
