@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  # Her PR'da çalışsın ki kırmızı kod main'e birleşmeden yakalansın.
+  pull_request:
+  # main'e birleşen kod da tekrar denensin; README rozeti bu sonucu gösterir.
+  push:
+    branches: [main]
+
+jobs:
+  # Bu job adı ("ci"), branch korumasında zorunlu kontrol olarak seçilecek.
+  ci:
+    # ubuntu-latest'te Docker hazır gelir; Testcontainers ek ayar olmadan çalışır.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          # Lokaldeki sürümle aynı; "bende çalışıyor, CI'da çalışmıyor" farkını azaltır.
+          node-version: 22
+          # Paketleri önbelleğe alır, sonraki çalışmalar hızlanır.
+          cache: npm
+
+      # npm install yerine npm ci: package-lock.json'daki sürümleri birebir kurar.
+      - run: npm ci
+
+      # En hızlı kontroller önce; erken hata verirlerse testleri boşuna beklemeyiz.
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
