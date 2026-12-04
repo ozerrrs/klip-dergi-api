@@ -1,6 +1,6 @@
 import { inArray } from "drizzle-orm";
 import type { createDb } from "../db";
-import { clips, clipMetrics, importLogs } from "../db/schema";
+import { clips, clipMetrics, episodes, importLogs } from "../db/schema";
 import { fetchExternalClips } from "./external-clips.service";
 
 type Database = ReturnType<typeof createDb>["db"];
@@ -40,7 +40,30 @@ export async function syncExternalClips(db: Database, options: SyncOptions) {
       const isExisting =
         existingReels.has(clip.reel) || processedReels.has(clip.reel);
 
-      // 3. Klip kaydını ekle veya güncelle.
+      // 3. Kaynak video varsa episodes'a yaz; seed ile aynı kural (youtubeId tekil),
+      // böylece aynı video iki farklı yoldan gelse de tek episode olur.
+      let episodeId: string | undefined;
+
+      if (clip.kaynak) {
+        const episodeUrl = `https://www.youtube.com/watch?v=${clip.kaynak.youtubeId}`;
+
+        const [savedEpisode] = await tx
+          .insert(episodes)
+          .values({
+            title: clip.kaynak.videoBasligi,
+            youtubeId: clip.kaynak.youtubeId,
+            url: episodeUrl,
+          })
+          .onConflictDoUpdate({
+            target: episodes.youtubeId,
+            set: { title: clip.kaynak.videoBasligi, url: episodeUrl },
+          })
+          .returning({ id: episodes.id });
+
+        episodeId = savedEpisode.id;
+      }
+
+      // 4. Klip kaydını ekle veya güncelle.
       const [savedClip] = await tx
         .insert(clips)
         .values({
@@ -50,6 +73,7 @@ export async function syncExternalClips(db: Database, options: SyncOptions) {
           title: clip.baslik,
           publishedAt: new Date(clip.yayinTarihi),
           page: clip.sayfa,
+          episodeId: episodeId ?? null,
         })
         .onConflictDoUpdate({
           target: clips.reel,
@@ -58,11 +82,14 @@ export async function syncExternalClips(db: Database, options: SyncOptions) {
             title: clip.baslik,
             publishedAt: new Date(clip.yayinTarihi),
             page: clip.sayfa,
+            // Beslemede kaynak yoksa mevcut bağlantıyı silme: elle/seed ile
+            // bağlanmış bir kaynak olabilir. undefined alan SET'e hiç girmez.
+            episodeId,
           },
         })
         .returning({ id: clips.id });
 
-      // 4. İstatistikleri ekle veya güncelle.
+      // 5. İstatistikleri ekle veya güncelle.
       await tx
         .insert(clipMetrics)
         .values({
@@ -97,7 +124,7 @@ export async function syncExternalClips(db: Database, options: SyncOptions) {
       processedReels.add(clip.reel);
     }
 
-    // 5. Hatalı kayıtları import_logs tablosuna yaz.
+    // 6. Hatalı kayıtları import_logs tablosuna yaz.
     if (invalidRecords.length > 0) {
       await tx.insert(importLogs).values(
         invalidRecords.map((record) => ({

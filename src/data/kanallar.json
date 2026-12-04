@@ -1,0 +1,13 @@
+{
+  "_aciklama": "Klip kaynağı videoların YouTube kanalı. Video kodu (youtubeId) → kanal adı + adresi. Kaynak: YouTube oEmbed (author_name, author_url), 28 Kasım 2026'da Şeyma'nın bilgisayarından çekildi. Yeni klip gelince: oEmbed komutunu yeni video koduyla çalıştır, buraya ekle.",
+  "tnBQmEqBCY0": { "ad": "Y Combinator", "adres": "https://www.youtube.com/@ycombinator" },
+  "Rq1L6uqQTcQ": { "ad": "Kolay Değil", "adres": "https://www.youtube.com/@KolayDe%C4%9Fil" },
+  "MGsalg2f9js": { "ad": "Y Combinator", "adres": "https://www.youtube.com/@ycombinator" },
+  "yeoqR8Yh5_k": { "ad": "Hamdi Ulukaya Girişimi", "adres": "https://www.youtube.com/@HamdiUlukayaGiri%C5%9Fimi" },
+  "JKFrFTjuRJQ": { "ad": "YD İnovasyon", "adres": "https://www.youtube.com/@ydinovasyon" },
+  "bJ55o3i7azk": { "ad": "StoryBox", "adres": "https://www.youtube.com/@StoryBoxvideos" },
+  "bqYHmmeXK5w": { "ad": "Ortak Alan", "adres": "https://www.youtube.com/@ortak_alan" },
+  "sD09TB7M7u4": { "ad": "Fatih Güner'le Açık Oturum", "adres": "https://www.youtube.com/@acik-oturum" },
+  "HMOD1pROT98": { "ad": "Swipeline TR", "adres": "https://www.youtube.com/@SwipelineTR" },
+  "Tz9K1miVrCg": { "ad": "Swipeline TR", "adres": "https://www.youtube.com/@SwipelineTR" }
+}
