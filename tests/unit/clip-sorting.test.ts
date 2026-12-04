@@ -50,6 +50,20 @@ describe("sortClipsByViews (1. aşama)", () => {
     ]);
   });
 
+  it("reel kodlarını dil ayarından bağımsız (karakter koduna göre) sıralamalı", () => {
+    // Karakter kodu sırası: "-" < "0" < "A" < "_" < "a". localeCompare bunları
+    // dile göre farklı dizebilirdi (ör. büyük/küçük harfi yan yana koyardı).
+    const input = [
+      clip("a1", "x", 5),
+      clip("_1", "x", 5),
+      clip("A1", "x", 5),
+      clip("01", "x", 5),
+      clip("-1", "x", 5),
+    ];
+
+    expect(reels(sortClipsByViews(input))).toEqual(["-1", "01", "A1", "_1", "a1"]);
+  });
+
   it("gelen diziyi değiştirmemeli", () => {
     const input = [clip("B", "x", 1), clip("A", "x", 2)];
     sortClipsByViews(input);
