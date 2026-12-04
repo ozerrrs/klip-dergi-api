@@ -15,8 +15,16 @@ export function sortClipsByViews<
       // Eşitse yeni yayınlanan önce
       b.publishedAt.getTime() - a.publishedAt.getTime() ||
       // O da eşitse reel koduna göre: sıra her istekte aynı kalsın (deterministik)
-      a.reel.localeCompare(b.reel),
+      compareCodes(a.reel, b.reel),
   );
+}
+
+// localeCompare yerine düz karşılaştırma: localeCompare bilgisayarın dil ayarına göre
+// (büyük/küçük harf, "_" ve "-") farklı sıra verebilir. Bu ise her ortamda aynı sonucu verir.
+function compareCodes(a: string, b: string): number {
+  if (a < b) return -1;
+  if (a > b) return 1;
+  return 0;
 }
 
 // 2. AŞAMA: sayfa çeşitlendirme.
