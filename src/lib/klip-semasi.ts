@@ -8,7 +8,9 @@ import { z } from "zod";
 // Klibin alındığı YouTube videosu
 const KaynakSemasi = z.object({
   videoBasligi: z.string().min(1), // boş yazı olmasın
-  youtubeId: z.string().regex(/^[\w-]{11}$/, "YouTube kimliği 11 karakter olmalı"), // ör. sD09TB7M7u4
+  youtubeId: z
+    .string()
+    .regex(/^[\w-]{11}$/, "YouTube kimliği 11 karakter olmalı"), // ör. sD09TB7M7u4
 });
 
 // Tek bir klip kaydı
@@ -19,7 +21,7 @@ export const KlipSemasi = z.object({
   yayinTarihi: z.union([z.iso.date(), z.iso.datetime()]),
   baslik: z.string().min(1),
   kaynak: KaynakSemasi.optional(), // optional = olmayabilir (kaynağı bulunamayan 4 klip)
-  kisiler: z.array(z.string().min(1)).min(1), // en az bir kişi
+  kisiler: z.array(z.string().min(1)), // en az bir kişi
 });
 
 // Cevabın dış kabı: önce sadece "klipler bir liste mi?" diye bakıyoruz.

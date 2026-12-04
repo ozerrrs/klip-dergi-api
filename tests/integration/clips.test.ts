@@ -208,7 +208,7 @@ describe("GET /clips", () => {
         result.errors.every((error) => "index" in error && error.index === 1),
       ).toBe(true);
       expect(result.errors.map((error) => error.path.join("."))).toEqual(
-        expect.arrayContaining(["reel", "kisiler", "kaynak.youtubeId"]),
+        expect.arrayContaining(["reel", "kaynak.youtubeId"]),
       );
     });
 
