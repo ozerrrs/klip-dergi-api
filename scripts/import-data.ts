@@ -5,6 +5,7 @@ import {
   people,
   photos,
   socialLinks,
+  podcasts,
   episodes,
   clips,
   clipPeople,
@@ -16,9 +17,12 @@ import {
   personImportSchema,
   clipImportSchema,
   clipsFileSchema,
+  channelImportSchema,
+  channelsFileSchema,
   invalidRecordsSchema,
   type InvalidRecord,
 } from "../src/schemas/import.schema";
+import { slugify } from "../src/lib/slug";
 
 type Database = ReturnType<typeof createDb>["db"];
 
@@ -30,6 +34,8 @@ function logInvalidRecord(
   index: number,
   record: unknown,
   issues: { path: PropertyKey[]; message: string }[],
+  // kanallar.json'da kimlik kaydın içinde değil, anahtarında (youtubeId) duruyor
+  identifierOverride?: string,
 ) {
   const data =
     typeof record === "object" && record !== null
@@ -37,13 +43,14 @@ function logInvalidRecord(
       : {};
 
   const identifier =
-    typeof data.name === "string"
+    identifierOverride ??
+    (typeof data.name === "string"
       ? data.name
       : typeof data.reel === "string"
         ? data.reel
         : typeof data.slug === "string"
           ? data.slug
-          : null;
+          : null);
 
   for (const issue of issues) {
     const log: InvalidRecord = {
@@ -64,7 +71,12 @@ function logInvalidRecord(
 
 // Veritabanına dokunmadan doğrular. Ayrı fonksiyon: dosyanın dış yapısı bozuksa
 // importData daha hiçbir şey yazmadan dursun (önce hepsini doğrula, sonra yaz).
-export function validateImportData(rawPeople: unknown, rawClips: unknown) {
+export function validateImportData(
+  rawPeople: unknown,
+  rawClips: unknown,
+  // Varsayılan {}: kanal dosyası verilmezse podcast aktarılmaz, gerisi aynen çalışır
+  rawChannels: unknown = {},
+) {
   const invalidRecords: InvalidRecord[] = [];
 
   // Dış yapı bozuksa tek tek kayıt atlamanın anlamı yok: bütün aktarım durur
@@ -77,6 +89,34 @@ export function validateImportData(rawPeople: unknown, rawClips: unknown) {
   if (!clipsFileResult.success) {
     throw new Error("ornek-api.json dosyasının yapısı geçersiz.");
   }
+
+  const channelsFileResult = channelsFileSchema.safeParse(rawChannels);
+
+  if (!channelsFileResult.success) {
+    throw new Error("kanallar.json dosyasının yapısı geçersiz.");
+  }
+
+  // KANAL kayıtlarını tek tek doğrula. "_" ile başlayan anahtarlar (ör. _aciklama)
+  // veri değil, dosyanın içindeki açıklama: onları atlıyoruz.
+  const channelsData = Object.entries(channelsFileResult.data)
+    .filter(([key]) => !key.startsWith("_"))
+    .flatMap(([youtubeId, record], index) => {
+      const result = channelImportSchema.safeParse(record);
+
+      if (!result.success) {
+        logInvalidRecord(
+          invalidRecords,
+          "kanallar.json",
+          index,
+          record,
+          result.error.issues,
+          youtubeId,
+        );
+        return [];
+      }
+
+      return [{ youtubeId, ...result.data }];
+    });
 
   // PEOPLE kayıtlarını tek tek doğrula: bozuk kayıt atlanır, diğerleri devam eder
   const peopleData = rawPeople.flatMap((record, index) => {
@@ -119,6 +159,7 @@ export function validateImportData(rawPeople: unknown, rawClips: unknown) {
   return {
     peopleData,
     clipsData,
+    channelsData,
     invalidRecords: invalidRecordsSchema.parse(invalidRecords),
   };
 }
@@ -142,14 +183,16 @@ export async function importData(
   db: Database,
   rawPeople: unknown,
   rawClips: unknown,
+  rawChannels: unknown = {},
 ) {
   console.log("Veri aktarımı başlıyor...");
 
   const {
     peopleData,
     clipsData,
+    channelsData,
     invalidRecords: validatedInvalidRecords,
-  } = validateImportData(rawPeople, rawClips);
+  } = validateImportData(rawPeople, rawClips, rawChannels);
 
   console.log(`Toplam hatalı alan: ${validatedInvalidRecords.length}`);
 
@@ -253,12 +296,44 @@ export async function importData(
 
       console.log(`${personIds.size} kişi aktarıldı.`);
 
-      // 4. YOUTUBE KAYNAKLARI (EPISODES)
+      // 4. PODCAST KANALLARI
+      // Birden çok video aynı kanala ait olabilir (ör. Y Combinator): slug'a göre tek kayıt.
+      const podcastIdsBySlug = new Map<string, string>();
+      // Episode yazarken "bu video hangi kanalın?" sorusuna cevap için
+      const podcastIdsByVideo = new Map<string, string>();
+
+      for (const channel of channelsData) {
+        const slug = slugify(channel.ad);
+        let podcastId = podcastIdsBySlug.get(slug);
+
+        if (!podcastId) {
+          const [savedPodcast] = await tx
+            .insert(podcasts)
+            .values({ slug, name: channel.ad, url: channel.adres })
+            .onConflictDoUpdate({
+              target: podcasts.slug,
+              set: { name: channel.ad, url: channel.adres },
+            })
+            .returning({ id: podcasts.id });
+
+          podcastId = savedPodcast.id;
+          podcastIdsBySlug.set(slug, podcastId);
+        }
+
+        podcastIdsByVideo.set(channel.youtubeId, podcastId);
+      }
+
+      console.log(`${podcastIdsBySlug.size} podcast kanalı aktarıldı.`);
+
+      // 5. YOUTUBE KAYNAKLARI (EPISODES)
       for (const clip of clipsData) {
         if (!clip.kaynak) continue;
 
         const youtubeId = clip.kaynak.youtubeId;
         const episodeUrl = `https://www.youtube.com/watch?v=${youtubeId}`;
+        // Kanalı bilinmeyen video için undefined: güncellemede SET'e girmez,
+        // yani daha önce bağlanmış bir kanal silinmez.
+        const podcastId = podcastIdsByVideo.get(youtubeId);
 
         if (!episodeIds.has(youtubeId)) {
           const [savedEpisode] = await tx
@@ -267,12 +342,14 @@ export async function importData(
               title: clip.kaynak.videoBasligi,
               youtubeId,
               url: episodeUrl,
+              podcastId: podcastId ?? null,
             })
             .onConflictDoUpdate({
               target: episodes.youtubeId,
               set: {
                 title: clip.kaynak.videoBasligi,
                 url: episodeUrl,
+                podcastId,
               },
             })
             .returning({ id: episodes.id });
@@ -283,7 +360,7 @@ export async function importData(
 
       console.log(`${episodeIds.size} YouTube kaynağı aktarıldı.`);
 
-      // 5. KLİPLER
+      // 6. KLİPLER
       for (const clip of clipsData) {
         const episodeId = clip.kaynak
           ? (episodeIds.get(clip.kaynak.youtubeId) ?? null)
@@ -315,7 +392,7 @@ export async function importData(
 
         clipIds.set(clip.reel, savedClip.id);
 
-        // 6. KİŞİ - KLİP İLİŞKİLERİ
+        // 7. KİŞİ - KLİP İLİŞKİLERİ
         // Önce bu klibin eski ilişkilerini temizle; ama SADECE bu import'ta geçerli olan
         // kişilerinkini. Kaydı geçersiz olup atlanan kişinin eski bağlantısı silinmesin,
         // "atlamak" o kişiye hiç dokunmamak demek (veri düzeltilince sonraki import günceller).
@@ -378,11 +455,12 @@ export async function importData(
     }
   }
 
-  // 7. TABLO KAYIT SAYILARI
+  // 8. TABLO KAYIT SAYILARI
   const tables = [
     ["people", people],
     ["photos", photos],
     ["social_links", socialLinks],
+    ["podcasts", podcasts],
     ["episodes", episodes],
     ["clips", clips],
     ["clip_people", clipPeople],
@@ -408,6 +486,10 @@ export function readDataFiles() {
     rawClips: JSON.parse(
       readFileSync("src/data/ornek-api.json", "utf-8"),
     ) as unknown,
+    // Frontend'deki ../klip-dergi/src/data/kanallar.json'un kopyası
+    rawChannels: JSON.parse(
+      readFileSync("src/data/kanallar.json", "utf-8"),
+    ) as unknown,
   };
 }
 
@@ -417,8 +499,8 @@ export async function runImportFromFiles() {
   const { db, pool } = createDb(process.env.DATABASE_URL!);
 
   try {
-    const { rawPeople, rawClips } = readDataFiles();
-    await importData(db, rawPeople, rawClips);
+    const { rawPeople, rawClips, rawChannels } = readDataFiles();
+    await importData(db, rawPeople, rawClips, rawChannels);
   } catch (error) {
     console.error("Veri aktarımı başarısız:", error);
     process.exitCode = 1;

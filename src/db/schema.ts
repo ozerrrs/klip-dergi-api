@@ -72,7 +72,9 @@ export const podcasts = pgTable("podcasts", {
   slug: varchar("slug", { length: 100 }).notNull().unique(),
 
   name: varchar("name", { length: 255 }).notNull(),
-  host: varchar("host", { length: 255 }).notNull(),
+  // Nullable: hiçbir veri kaynağında (kanallar.json, besleme) sunucu bilgisi yok.
+  // Sütunun tamamen silinip silinmeyeceği açık soru (sorular.md).
+  host: varchar("host", { length: 255 }),
   url: text("url").notNull(),
 
   platforms: text("platforms").array().notNull().default([]),

@@ -1,4 +1,4 @@
-import { inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import type { createDb } from "../db";
 import { clips, clipMetrics, episodes, importLogs } from "../db/schema";
 import { fetchExternalClips } from "./external-clips.service";
@@ -18,7 +18,11 @@ export async function syncExternalClips(db: Database, options: SyncOptions) {
 
   const { validClips, invalidRecords } = result;
 
-  // 2. Veritabanı işlemlerini tek transaction içinde yap.
+  // 2. Hatalı kayıtları logla. Transaction'dan ÖNCE ve db ile: senkron aşağıda
+  // çökse (rollback) bile "hangi kayıt neden atlandı" bilgisi kaybolmasın.
+  const newLogCount = await logNewInvalidRecords(db, invalidRecords);
+
+  // 3. Veritabanı işlemlerini tek transaction içinde yap.
   return db.transaction(async (tx) => {
     let inserted = 0;
     let updated = 0;
@@ -40,7 +44,7 @@ export async function syncExternalClips(db: Database, options: SyncOptions) {
       const isExisting =
         existingReels.has(clip.reel) || processedReels.has(clip.reel);
 
-      // 3. Kaynak video varsa episodes'a yaz; seed ile aynı kural (youtubeId tekil),
+      // 4. Kaynak video varsa episodes'a yaz; seed ile aynı kural (youtubeId tekil),
       // böylece aynı video iki farklı yoldan gelse de tek episode olur.
       let episodeId: string | undefined;
 
@@ -63,7 +67,7 @@ export async function syncExternalClips(db: Database, options: SyncOptions) {
         episodeId = savedEpisode.id;
       }
 
-      // 4. Klip kaydını ekle veya güncelle.
+      // 5. Klip kaydını ekle veya güncelle.
       const [savedClip] = await tx
         .insert(clips)
         .values({
@@ -89,7 +93,7 @@ export async function syncExternalClips(db: Database, options: SyncOptions) {
         })
         .returning({ id: clips.id });
 
-      // 5. İstatistikleri ekle veya güncelle.
+      // 6. İstatistikleri ekle veya güncelle.
       await tx
         .insert(clipMetrics)
         .values({
@@ -124,24 +128,67 @@ export async function syncExternalClips(db: Database, options: SyncOptions) {
       processedReels.add(clip.reel);
     }
 
-    // 6. Hatalı kayıtları import_logs tablosuna yaz.
-    if (invalidRecords.length > 0) {
-      await tx.insert(importLogs).values(
-        invalidRecords.map((record) => ({
-          fileName: "external-clips-api",
-          recordIndex: record.index,
-          recordIdentifier: record.reel,
-          fieldName: "record",
-          errorMessage: record.error,
-        })),
-      );
-    }
-
     return {
       totalReceived: result.totalReceived,
       inserted,
       updated,
       skipped: invalidRecords.length,
+      newLogs: newLogCount,
     };
   });
+}
+
+const LOG_FILE_NAME = "external-clips-api";
+
+type InvalidRecord = Awaited<
+  ReturnType<typeof fetchExternalClips>
+>["invalidRecords"][number];
+
+// "Aynı kayıt, aynı hata" anahtarı. reel null olabilir (kayıtta reel kodu bile yoksa);
+// null'ı ayrı bir işaretle tutuyoruz ki "null" metni olan bir reel koduyla karışmasın.
+function logKey(reel: string | null, error: string) {
+  return `${reel === null ? "\u0000" : reel}|${error}`;
+}
+
+// Bozuk kayıt beslemede durdukça senkron her saat onu yeniden görür. Sadece daha önce
+// yazılmamış (reel + hata) çiftlerini yazıyoruz: tablo büyümez, ilk görülme zamanı korunur.
+// Hata değişirse (ör. başka bir alan bozuldu) yeni bir satır olarak yazılır.
+export async function logNewInvalidRecords(
+  db: Database,
+  invalidRecords: InvalidRecord[],
+) {
+  if (invalidRecords.length === 0) return 0;
+
+  const existing = await db
+    .select({
+      reel: importLogs.recordIdentifier,
+      error: importLogs.errorMessage,
+    })
+    .from(importLogs)
+    .where(eq(importLogs.fileName, LOG_FILE_NAME));
+
+  const seen = new Set(existing.map((row) => logKey(row.reel, row.error)));
+
+  const newRecords = invalidRecords.filter((record) => {
+    const key = logKey(record.reel, record.error);
+    // Aynı cevapta aynı bozuk kayıt iki kez gelirse de bir kez yazılsın
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+
+  // Boş diziyle insert Drizzle'da hata veriyor
+  if (newRecords.length > 0) {
+    await db.insert(importLogs).values(
+      newRecords.map((record) => ({
+        fileName: LOG_FILE_NAME,
+        recordIndex: record.index,
+        recordIdentifier: record.reel,
+        fieldName: "record",
+        errorMessage: record.error,
+      })),
+    );
+  }
+
+  return newRecords.length;
 }

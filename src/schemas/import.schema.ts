@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { slugify } from "../lib/slug";
 
 const nonEmptyString = z.string().trim().min(1, "Bu alan boş olamaz.");
 
@@ -65,6 +66,20 @@ export const clipImportSchema = z
     kisiler: z.array(nonEmptyString),
   })
   .strict();
+
+// KANALLAR.JSON — tek bir kanal girdisi (anahtar: youtubeId)
+export const channelImportSchema = z
+  .object({
+    // Slug addan üretildiği için, slug'a çevrilince boş kalan ad ("!!!") da geçersiz
+    ad: nonEmptyString.refine((value) => slugify(value).length > 0, {
+      message: "Addan geçerli bir slug üretilemedi.",
+    }),
+    adres: z.url(),
+  })
+  .strict();
+
+// Dosya: { "_aciklama": "...", "<youtubeId>": { ad, adres }, ... }
+export const channelsFileSchema = z.record(z.string(), z.unknown());
 
 export const clipsFileSchema = z
   .object({

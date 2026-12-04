@@ -41,6 +41,7 @@ const start = async () => {
               inserted: result.inserted,
               updated: result.updated,
               skipped: result.skipped,
+              newLogs: result.newLogs,
               totalReceived: result.totalReceived,
             },
             "Klip senkronizasyonu tamamlandı.",

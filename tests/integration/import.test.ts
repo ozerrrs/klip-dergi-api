@@ -10,6 +10,7 @@ import {
   people,
   photos,
   socialLinks,
+  podcasts,
   episodes,
   clips,
   clipPeople,
@@ -59,11 +60,24 @@ function validClip(overrides: Record<string, unknown> = {}) {
   };
 }
 
+// kanallar.json'un biçimi: anahtar youtubeId, değer kanal
+function validChannels(overrides: Record<string, unknown> = {}) {
+  return {
+    _aciklama: "Test dosyası",
+    sD09TB7M7u4: {
+      ad: "Kolay Değil",
+      adres: "https://www.youtube.com/@KolayDe%C4%9Fil",
+    },
+    ...overrides,
+  };
+}
+
 async function countRows() {
   const tables = {
     people,
     photos,
     socialLinks,
+    podcasts,
     episodes,
     clips,
     clipPeople,
@@ -88,6 +102,7 @@ describe("Veri aktarımı (importData)", () => {
         people: 1,
         photos: 1,
         socialLinks: 1,
+        podcasts: 0, // kanal dosyası verilmedi
         episodes: 1, // klibin kaynağı
         clips: 1,
         clipPeople: 1,
@@ -102,23 +117,24 @@ describe("Veri aktarımı (importData)", () => {
 
     it("gerçek people.json ve ornek-api.json hatasız aktarılmalı (npm run db:seed)", async () => {
       // Seed'in yaptığı işin aynısı, ama test container'ına
-      const { rawPeople, rawClips } = readDataFiles();
+      const { rawPeople, rawClips, rawChannels } = readDataFiles();
 
-      await importData(testDb, rawPeople, rawClips);
+      await importData(testDb, rawPeople, rawClips, rawChannels);
 
       const rows = await countRows();
       expect(rows.people).toBe(12); // CLAUDE.md: örnek veride 12 kişi var
+      expect(rows.podcasts).toBe(8); // kanallar.json: 10 video, 8 farklı kanal
       expect(rows.importLogs).toBe(0);
     });
 
     it("iki kez çalıştırılınca kayıt sayısı değişmemeli (idempotency)", async () => {
       // scripts/test-idempotency.ts'in otomatik karşılığı
-      const { rawPeople, rawClips } = readDataFiles();
+      const { rawPeople, rawClips, rawChannels } = readDataFiles();
 
-      await importData(testDb, rawPeople, rawClips);
+      await importData(testDb, rawPeople, rawClips, rawChannels);
       const firstRun = await countRows();
 
-      await importData(testDb, rawPeople, rawClips);
+      await importData(testDb, rawPeople, rawClips, rawChannels);
       const secondRun = await countRows();
 
       expect(secondRun).toEqual(firstRun);
@@ -133,6 +149,104 @@ describe("Veri aktarımı (importData)", () => {
       const [link] = await testDb.select().from(clipPeople);
       expect(link.topic).toBe("klip");
       expect(link.quote).toBeNull();
+    });
+  });
+
+  describe("podcast kanalları (kanallar.json)", () => {
+    it("kanal podcasts'a yazılmalı ve videonun episode'u ona bağlanmalı", async () => {
+      await importData(
+        testDb,
+        [validPerson()],
+        { klipler: [validClip()] },
+        validChannels(),
+      );
+
+      const [podcast] = await testDb.select().from(podcasts);
+      expect(podcast).toMatchObject({
+        slug: "kolay-degil",
+        name: "Kolay Değil",
+        url: "https://www.youtube.com/@KolayDe%C4%9Fil",
+        host: null, // veride yok (sorular.md)
+        platforms: [],
+      });
+
+      const [episode] = await testDb.select().from(episodes);
+      expect(episode.podcastId).toBe(podcast.id);
+    });
+
+    it("aynı kanalın iki videosu tek podcast kaydı oluşturmalı", async () => {
+      const channel = { ad: "Y Combinator", adres: "https://www.youtube.com/@ycombinator" };
+
+      await importData(
+        testDb,
+        [validPerson()],
+        {
+          klipler: [
+            validClip(),
+            validClip({
+              reel: "ikinci-reel",
+              url: "https://www.instagram.com/reel/ikinci-reel/",
+              kaynak: { videoBasligi: "Başka video", youtubeId: "tnBQmEqBCY0" },
+            }),
+          ],
+        },
+        { sD09TB7M7u4: channel, tnBQmEqBCY0: channel },
+      );
+
+      const savedPodcasts = await testDb.select().from(podcasts);
+      expect(savedPodcasts).toHaveLength(1);
+
+      const savedEpisodes = await testDb.select().from(episodes);
+      expect(savedEpisodes).toHaveLength(2);
+      for (const episode of savedEpisodes) {
+        expect(episode.podcastId).toBe(savedPodcasts[0].id);
+      }
+    });
+
+    it("kanalı listede olmayan videonun episode'u podcastsiz kalmalı", async () => {
+      await importData(
+        testDb,
+        [validPerson()],
+        { klipler: [validClip()] },
+        { _aciklama: "boş" },
+      );
+
+      const [episode] = await testDb.select().from(episodes);
+      expect(episode.podcastId).toBeNull();
+    });
+
+    it("bozuk kanal atlanmalı ve youtubeId ile log'a yazılmalı", async () => {
+      await importData(
+        testDb,
+        [validPerson()],
+        { klipler: [validClip()] },
+        validChannels({
+          bozukVideo1: { ad: "Bozuk Kanal", adres: "adres-degil" },
+          bozukVideo2: { ad: "!!!", adres: "https://www.youtube.com/@x" },
+        }),
+      );
+
+      // Geçerli kanal yine aktarıldı
+      expect((await countRows()).podcasts).toBe(1);
+
+      const logs = await testDb.select().from(importLogs);
+      expect(
+        logs.map((log) => [log.recordIdentifier, log.fieldName]).sort(),
+      ).toEqual([
+        ["bozukVideo1", "adres"],
+        ["bozukVideo2", "ad"],
+      ]);
+      for (const log of logs) {
+        expect(log.fileName).toBe("kanallar.json");
+      }
+    });
+
+    it("kanallar.json nesne değilse hiçbir şey yazmadan durmalı", async () => {
+      await expect(
+        importData(testDb, [validPerson()], { klipler: [] }, ["dizi"]),
+      ).rejects.toThrow("kanallar.json dosyasının yapısı geçersiz.");
+
+      expect(await countRows()).toMatchObject({ people: 0, podcasts: 0 });
     });
   });
 
