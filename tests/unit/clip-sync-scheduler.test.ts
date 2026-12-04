@@ -84,6 +84,72 @@ describe("Clip Sync Scheduler", () => {
     stop();
   });
 
+  it("senkron hata verince onError'a hatayı iletmeli (log'a yazılsın diye)", async () => {
+    const syncError = new Error("Dış API hatası: HTTP 500");
+    syncExternalClipsMock.mockRejectedValue(syncError);
+    const onError = vi.fn();
+    const onSuccess = vi.fn();
+
+    const stop = startClipSyncScheduler({
+      db: {} as never,
+      url: "https://example.com/clips",
+      apiKey: "test-key",
+      onError,
+      onSuccess,
+    });
+
+    // runSync async: reddedilen promise'in catch bloğuna ulaşması için bekle
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(onError).toHaveBeenCalledWith(syncError);
+    expect(onSuccess).not.toHaveBeenCalled();
+
+    stop();
+  });
+
+  it("hatadan sonra bir sonraki aralıkta yine senkron yapmalı", async () => {
+    // İlk çalıştırma patlar, ikincisi başarılı: tek hata zamanlayıcıyı kilitlememeli
+    syncExternalClipsMock
+      .mockRejectedValueOnce(new Error("fetch failed"))
+      .mockResolvedValueOnce(syncResult);
+    const onError = vi.fn();
+    const onSuccess = vi.fn();
+
+    const stop = startClipSyncScheduler({
+      db: {} as never,
+      url: "https://example.com/clips",
+      apiKey: "test-key",
+      interval: 60_000,
+      onError,
+      onSuccess,
+    });
+
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(syncExternalClipsMock).toHaveBeenCalledTimes(2);
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onSuccess).toHaveBeenCalledWith(syncResult);
+
+    stop();
+  });
+
+  it("başarılı senkronda sonucu onSuccess'e iletmeli", async () => {
+    const onSuccess = vi.fn();
+
+    const stop = startClipSyncScheduler({
+      db: {} as never,
+      url: "https://example.com/clips",
+      apiKey: "test-key",
+      onSuccess,
+    });
+
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(onSuccess).toHaveBeenCalledWith(syncResult);
+
+    stop();
+  });
+
   it("zamanlayıcı durdurulduğunda yeni senkronizasyon başlatmamalı", async () => {
     const stop = startClipSyncScheduler({
       db: {} as never,
