@@ -168,3 +168,20 @@ Senkron sadece `klipler`'i okuyor; bu iki alan sessizce atılıyor.
 
 - **A)** Sadece o reel atlansın, diğerleri yazılsın (kayıt başına savepoint)
 - **B)** Böyle kalsın (şu anki durum)
+
+### `/clips` sıralaması nasıl yapıldı?
+
+İki aşamada (`src/lib/clip-sorting.ts`):
+
+1. **İzlenmeye göre:** büyükten küçüğe. Eşitse yeni yayınlanan önce. Metriği olmayan klibin izlenmesi 0 sayılıyor.
+2. **Sayfa çeşitlendirme:** Her adımda, önceki kliple aynı sayfadan olmayan en çok izlenen klip seçiliyor. Böyle klip kalmadıysa kalan en çok izlenen klip geliyor.
+
+Örnek:
+
+| Sıra | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+|---|---|---|---|---|---|---|---|
+| Klip | A1 lider 15.000 | B1 viral 11.000 | A2 lider 14.000 | C1 girişim 10.000 | A3 lider 12.000 | B2 viral 9.000 | A4 lider 9.000 |
+
+Sadece kişisi atanmış klipler dönüyor; yanıtın biçimi (Türkçe alanlar) değişmedi, sayfa ve izlenme yanıta eklenmedi.
+
+> **Şu anki veride çeşitlendirme görünmüyor:** Kişisi atanmış 21 klibin hepsi `viralgirisimci` sayfasından. Araya girecek farklı bir sayfa olmadığı için sıra saf izlenme sırası oluyor. Diğer sayfalardaki reellere kişi bağlandıkça çeşitlendirme görünecek.
