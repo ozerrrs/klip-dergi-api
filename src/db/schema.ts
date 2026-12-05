@@ -190,3 +190,13 @@ export const importLogs = pgTable("import_logs", {
     .defaultNow()
     .notNull(),
 });
+
+// Son başarılı senkronizasyon bilgisi
+export const syncStatus = pgTable("sync_status", {
+  id: varchar("id", { length: 50 }).primaryKey(),
+
+  lastSuccessfulSyncAt: timestamp("last_successful_sync_at", {
+    withTimezone: true,
+    mode: "date",
+  }),
+});

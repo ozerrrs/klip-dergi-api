@@ -1,5 +1,7 @@
 import Fastify, { FastifyError } from "fastify";
 import type { createDb } from "./db";
+import { syncStatus } from "./db/schema";
+import { sql, eq } from "drizzle-orm";
 
 import { peopleRoutes } from "./routes/people";
 import { clipsRoutes } from "./routes/clips";
@@ -11,6 +13,31 @@ type Database = ReturnType<typeof createDb>["db"];
 export function buildApp(db: Database) {
   const app = Fastify({
     logger: true,
+  });
+  app.get("/health", async (_request, reply) => {
+    try {
+      await db.execute(sql`SELECT 1`);
+
+      const [sync] = await db
+        .select()
+        .from(syncStatus)
+        .where(eq(syncStatus.id, "clips"))
+        .limit(1);
+
+      return {
+        status: "ok",
+        database: "connected",
+        lastSuccessfulSyncAt: sync?.lastSuccessfulSyncAt ?? null,
+      };
+    } catch (error) {
+      app.log.error(error);
+
+      return reply.code(503).send({
+        status: "error",
+        database: "disconnected",
+        lastSuccessfulSyncAt: null,
+      });
+    }
   });
 
   app.setErrorHandler((error: FastifyError | AppError, request, reply) => {

@@ -16,6 +16,23 @@ const syncResult = {
   skipped: 0,
   totalReceived: 1,
 };
+function createMockDb() {
+  const onConflictDoUpdate = vi.fn().mockResolvedValue(undefined);
+
+  const values = vi.fn().mockReturnValue({
+    onConflictDoUpdate,
+  });
+
+  const insert = vi.fn().mockReturnValue({
+    values,
+  });
+
+  return {
+    insert,
+    values,
+    onConflictDoUpdate,
+  };
+}
 
 describe("Clip Sync Scheduler", () => {
   beforeEach(() => {
@@ -30,7 +47,7 @@ describe("Clip Sync Scheduler", () => {
 
   it("başlatıldığında ilk senkronizasyonu hemen yapmalı", () => {
     startClipSyncScheduler({
-      db: {} as never,
+      db: createMockDb() as never,
       url: "https://example.com/clips",
       apiKey: "test-key",
     });
@@ -40,7 +57,7 @@ describe("Clip Sync Scheduler", () => {
 
   it("belirlenen süre sonunda senkronizasyonu tekrar yapmalı", async () => {
     const stop = startClipSyncScheduler({
-      db: {} as never,
+      db: createMockDb() as never,
       url: "https://example.com/clips",
       apiKey: "test-key",
       interval: 60_000,
@@ -66,7 +83,7 @@ describe("Clip Sync Scheduler", () => {
     );
 
     const stop = startClipSyncScheduler({
-      db: {} as never,
+      db: createMockDb() as never,
       url: "https://example.com/clips",
       apiKey: "test-key",
       interval: 60_000,
@@ -91,7 +108,7 @@ describe("Clip Sync Scheduler", () => {
     const onSuccess = vi.fn();
 
     const stop = startClipSyncScheduler({
-      db: {} as never,
+      db: createMockDb() as never,
       url: "https://example.com/clips",
       apiKey: "test-key",
       onError,
@@ -116,7 +133,7 @@ describe("Clip Sync Scheduler", () => {
     const onSuccess = vi.fn();
 
     const stop = startClipSyncScheduler({
-      db: {} as never,
+      db: createMockDb() as never,
       url: "https://example.com/clips",
       apiKey: "test-key",
       interval: 60_000,
@@ -137,7 +154,7 @@ describe("Clip Sync Scheduler", () => {
     const onSuccess = vi.fn();
 
     const stop = startClipSyncScheduler({
-      db: {} as never,
+      db: createMockDb() as never,
       url: "https://example.com/clips",
       apiKey: "test-key",
       onSuccess,
@@ -152,7 +169,7 @@ describe("Clip Sync Scheduler", () => {
 
   it("zamanlayıcı durdurulduğunda yeni senkronizasyon başlatmamalı", async () => {
     const stop = startClipSyncScheduler({
-      db: {} as never,
+      db: createMockDb() as never,
       url: "https://example.com/clips",
       apiKey: "test-key",
       interval: 60_000,

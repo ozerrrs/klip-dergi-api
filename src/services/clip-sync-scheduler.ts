@@ -1,5 +1,6 @@
 import type { createDb } from "../db";
 import { syncExternalClips } from "./external-clips-sync.service";
+import { syncStatus } from "../db/schema";
 
 type Database = ReturnType<typeof createDb>["db"];
 
@@ -31,6 +32,21 @@ export function startClipSyncScheduler({
 
     try {
       const result = await syncExternalClips(db, { url, apiKey });
+
+      // Son başarılı senkronizasyon zamanını kaydet.
+      await db
+        .insert(syncStatus)
+        .values({
+          id: "clips",
+          lastSuccessfulSyncAt: new Date(),
+        })
+        .onConflictDoUpdate({
+          target: syncStatus.id,
+          set: {
+            lastSuccessfulSyncAt: new Date(),
+          },
+        });
+
       onSuccess?.(result);
     } catch (error) {
       onError?.(error);
